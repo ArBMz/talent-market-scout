@@ -1,0 +1,215 @@
+{
+  "summary": "SYNTHETIC DEMO. Data Analyst in Bangalore returned 20 relevant ads across 5 named employers. 5 employers are recruiting in this sample.",
+  "insights": [
+    {
+      "finding": "Example 1 advertised 4 roles.",
+      "postings": 4,
+      "confidence": "Low",
+      "ids": [
+        "demo-0",
+        "demo-5",
+        "demo-10",
+        "demo-15"
+      ]
+    },
+    {
+      "finding": "Example 2 advertised 4 roles.",
+      "postings": 4,
+      "confidence": "Low",
+      "ids": [
+        "demo-1",
+        "demo-6",
+        "demo-11",
+        "demo-16"
+      ]
+    },
+    {
+      "finding": "Example 3 advertised 4 roles.",
+      "postings": 4,
+      "confidence": "Low",
+      "ids": [
+        "demo-2",
+        "demo-7",
+        "demo-12",
+        "demo-17"
+      ]
+    },
+    {
+      "finding": "Median annual midpoint INR 795,000. INR 747,500 to 842,500 annually (middle 50%)",
+      "postings": 20,
+      "confidence": "High",
+      "ids": [
+        "demo-0",
+        "demo-1",
+        "demo-2",
+        "demo-3",
+        "demo-4",
+        "demo-5",
+        "demo-6",
+        "demo-7",
+        "demo-8",
+        "demo-9",
+        "demo-10",
+        "demo-11",
+        "demo-12",
+        "demo-13",
+        "demo-14",
+        "demo-15",
+        "demo-16",
+        "demo-17",
+        "demo-18",
+        "demo-19"
+      ]
+    },
+    {
+      "finding": "20/20 (100%) have usable disclosed pay.",
+      "postings": 20,
+      "confidence": "High",
+      "ids": [
+        "demo-0",
+        "demo-1",
+        "demo-2",
+        "demo-3",
+        "demo-4",
+        "demo-5",
+        "demo-6",
+        "demo-7",
+        "demo-8",
+        "demo-9",
+        "demo-10",
+        "demo-11",
+        "demo-12",
+        "demo-13",
+        "demo-14",
+        "demo-15",
+        "demo-16",
+        "demo-17",
+        "demo-18",
+        "demo-19"
+      ]
+    },
+    {
+      "finding": "postgresql appears in 20 ads.",
+      "postings": 20,
+      "confidence": "High",
+      "ids": [
+        "demo-0",
+        "demo-1",
+        "demo-2",
+        "demo-3",
+        "demo-4",
+        "demo-5",
+        "demo-6",
+        "demo-7",
+        "demo-8",
+        "demo-9",
+        "demo-10",
+        "demo-11",
+        "demo-12",
+        "demo-13",
+        "demo-14",
+        "demo-15",
+        "demo-16",
+        "demo-17",
+        "demo-18",
+        "demo-19"
+      ]
+    },
+    {
+      "finding": "python appears in 20 ads.",
+      "postings": 20,
+      "confidence": "High",
+      "ids": [
+        "demo-0",
+        "demo-1",
+        "demo-2",
+        "demo-3",
+        "demo-4",
+        "demo-5",
+        "demo-6",
+        "demo-7",
+        "demo-8",
+        "demo-9",
+        "demo-10",
+        "demo-11",
+        "demo-12",
+        "demo-13",
+        "demo-14",
+        "demo-15",
+        "demo-16",
+        "demo-17",
+        "demo-18",
+        "demo-19"
+      ]
+    },
+    {
+      "finding": "sql appears in 20 ads.",
+      "postings": 20,
+      "confidence": "High",
+      "ids": [
+        "demo-0",
+        "demo-1",
+        "demo-2",
+        "demo-3",
+        "demo-4",
+        "demo-5",
+        "demo-6",
+        "demo-7",
+        "demo-8",
+        "demo-9",
+        "demo-10",
+        "demo-11",
+        "demo-12",
+        "demo-13",
+        "demo-14",
+        "demo-15",
+        "demo-16",
+        "demo-17",
+        "demo-18",
+        "demo-19"
+      ]
+    }
+  ],
+  "recommendations": {
+    "Title": "BI Analyst",
+    "Salary": "INR 747,500 to 842,500 annually (middle 50%)",
+    "Skills": [
+      "postgresql",
+      "python",
+      "sql"
+    ]
+  },
+  "outlook": "Competitive",
+  "reason": "5 employers are recruiting in this sample.",
+  "notes": [
+    "SYNTHETIC DEMO. No market data.",
+    "Search 1: Data Analyst, Bangalore (in), 14 days, 8 new candidates.",
+    "Search 2: BI Analyst, Bangalore (in), 30 days, 12 new candidates.",
+    "Request: Data Analyst in Bangalore. ",
+    "Analysed 20 relevant ads from 20 unique candidates.",
+    "Outlook estimates employer pressure only. Candidate supply is unknown.",
+    "Missing or invalid dates for 20 ads."
+  ],
+  "sources": {
+    "demo-0": "",
+    "demo-1": "",
+    "demo-2": "",
+    "demo-3": "",
+    "demo-4": "",
+    "demo-5": "",
+    "demo-6": "",
+    "demo-7": "",
+    "demo-8": "",
+    "demo-9": "",
+    "demo-10": "",
+    "demo-11": "",
+    "demo-12": "",
+    "demo-13": "",
+    "demo-14": "",
+    "demo-15": "",
+    "demo-16": "",
+    "demo-17": "",
+    "demo-18": "",
+    "demo-19": ""
+  }
+}

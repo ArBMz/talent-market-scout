@@ -1,0 +1,23 @@
+.venv*/
+venv/
+env/
+.virtualenv/
+.env
+.env.*
+*.env
+!.env.example
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.idea/
+.vscode/
+*.iml
+
+# Confidential assessment materials
+*[Aa][Ss][Ss][Ee][Ss][Ss][Mm][Ee][Nn][Tt]*
+*.pdf
+
+runs/
