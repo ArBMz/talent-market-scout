@@ -1,4 +1,8 @@
 import argparse
+from time import perf_counter
+from contextlib import ExitStack
+from src.tools.decisions import SystemOne
+from src.nodes.screening import metrics
 import os
 import json
 from pathlib import Path
@@ -54,8 +58,32 @@ def main():
     parser.add_argument("--demo", action="store_true", help="Synthetic examples only")
     parser.add_argument("--out", type=Path, default=Path("runs") / uuid4().hex[:10])
     parser.add_argument("-v", "--verbose", action="store_true", help="Show graph decisions and search progress")
+    parser.add_argument("--mode", choices=["llm", "shadow", "hybrid"],
+                        help="Supervisor only, compare decisions, or delegate screening")
+    parser.add_argument("--decision-port", type=int, help="Local System One port (default 8081)")
+    parser.add_argument("--decision-model", help="Optional llama.cpp decision model alias")
+    parser.add_argument("--margin", type=float, default=0.15, help="Top-two gap below which hybrid asks the supervisor")
+    parser.add_argument("--check-answers", action="store_true", help="Also classify clarification replies")
+    parser.add_argument("--benchmark", action="store_true", help="Use all three synthetic windows")
     args = parser.parse_args()
+    if args.benchmark and not args.demo:
+        parser.error("--benchmark requires --demo")
+    if args.demo and not args.provider and args.mode in {"hybrid", "shadow"}:
+        parser.error("Specify --provider llama.cpp or another supervisor for decision modes")
+    if not 0 <= args.margin <= 1:
+        parser.error("--margin must be between 0 and 1")
     model = None if args.demo and not args.provider else live_model(args.provider)
+    if args.mode is None and not args.provider and model is not None:
+        modes = {"1":"llm", "2":"shadow", "3":"hybrid"}
+        while args.mode not in modes.values():
+            choice = input("Screening: 1 LLM, 2 shadow, 3 hybrid [1]: ").strip().lower() or "1"
+            args.mode = modes.get(choice, choice)
+        if args.mode != "llm" and args.decision_port is None:
+            port = input(f"Local System One port [{os.getenv('DECISION_PORT') or '8081'}]: ").strip()
+            args.decision_port = int(port) if port else None
+    args.mode = args.mode or "llm"
+    if args.mode == "llm" and (args.check_answers or args.decision_port is not None or args.decision_model):
+        parser.error("Select --mode hybrid or shadow for decision options")
     if not args.demo and not all(os.getenv(k) for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY")):
         print("Live postings require ADZUNA_APP_ID and ADZUNA_APP_KEY in .env.")
         if args.provider or input("Use synthetic postings with this model? [y/N] ").strip().lower() not in ("y", "yes"):
@@ -71,12 +99,30 @@ def main():
         parser.error("Provide a non-empty role and location.")
     if args.out.exists():
         parser.error("Choose a new output directory.")
-    graph = build_graph(model, synthetic=args.demo, verbose=args.verbose)
+    with ExitStack() as stack:
+        client = None
+        if args.mode != "llm":
+            port = args.decision_port if args.decision_port is not None else int(os.getenv("DECISION_PORT") or "8081")
+            client = SystemOne(port, args.decision_model or os.getenv("DECISION_MODEL", ""),
+                               os.getenv("DECISION_API_KEY", ""))
+            stack.callback(client.close)
+            print(f"Using {args.mode} screening at http://127.0.0.1:{port}/v1/systemone")
+        run(args, model, client)
+
+
+def run(args, model, client):
+    graph = build_graph(model, synthetic=args.demo, verbose=args.verbose, mode=args.mode,
+                        client=client, margin=args.margin, check_answers=args.check_answers,
+                        benchmark=args.benchmark)
+    started = perf_counter()
+    user_time = 0.0
     config = {"configurable": {"thread_id": uuid4().hex}}
     state = graph.invoke(dict(role=args.role, location=args.location, details=args.details), config)
     while state.get("__interrupt__"):
         prompt = state["__interrupt__"][0].value
+        pause = perf_counter()
         reply = review_plan(prompt) if isinstance(prompt, dict) else [input(q + " ").strip() for q in prompt]
+        user_time += perf_counter() - pause
         state = graph.invoke(Command(resume=reply), config)
     if state.get("action") == "cancel":
         print("Cancelled before searching. No report saved.")
@@ -86,6 +132,22 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     (args.out / "brief.json").write_text(json.dumps(brief, indent=2), encoding="utf8")
     (args.out / "brief.md").write_text(report, encoding="utf8")
+    audit = state["audit"]
+    record = dict(mode=args.mode if model else "offline", synthetic=args.demo,
+                  supervisor=getattr(model, "model_name", None), benchmark=args.benchmark,
+                  elapsed_seconds=round(perf_counter()-started-user_time, 3), margin=args.margin,
+                  plan=state["plan"], postings=audit, clarifications=state.get("clarification_audit", []))
+    if args.demo:
+        record["synthetic_metrics"] = {"final": metrics(audit)}
+        if client:
+            record["synthetic_metrics"]["specialist"] = metrics(audit, "route")
+        print("Synthetic evaluation:", json.dumps(record["synthetic_metrics"]))
+    if client:
+        record["disagreements"] = sum(
+            r["route"] in {"match", "reject"} and r["final"] in {"match", "reject"}
+            and r["route"] != r["final"] for r in audit)
+        record["review_count"] = sum(r["route"] == "review" for r in audit)
+    (args.out / "decisions.json").write_text(json.dumps(record, indent=2), encoding="utf8")
     print(report)
     print("Saved to", args.out.resolve())
 

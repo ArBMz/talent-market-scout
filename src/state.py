@@ -18,3 +18,7 @@ class State(TypedDict, total=False):
     rounds: int
     action: str
     warning: str
+    fresh: list[dict]
+    batch_results: list[dict]
+    audit: list[dict]
+    clarification_audit: list[dict]

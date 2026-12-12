@@ -1,17 +1,21 @@
 # Talent Market Scout architecture
 
 ```text
-START -> intake -> plan_search -> approve -> search -> report -> END
-           |           ^            |          |
-           v           |            |          +-> retry if sparse (twice)
-         clarify -> validate        +-> edit and review again, or cancel
-           ^           |
-           +-----------+ unresolved (three answer rounds total)
+START -> intake -> [clarify <-> validate] -> plan_search -> approve
+                                                           | edit or cancel
+                                                           v
+                      report <- enough or limit <- extract <- screen <- search
+                        |                            |                    ^
+                       END                           +--- broaden --------+
 ```
 
 State stores the original role, location and details, clarification questions and answers, the plan, search count, deduplication keys, accepted ads, notes and validated brief. Each graph invocation uses a fresh thread. The intake node stores questions before the interrupt so resuming does not repeat the first model call. InMemorySaver checkpoints the thread. Command resumes the paused node with answers in order. Validation identifies unresolved indexes and preserves other responses. A model checks semantic conflicts, while Python catches common vague answers. A text check requires editing locations absent from the supplied geography, details and replies. It cannot establish geographic correctness and may flag aliases. Approval uses another interrupt before tool selection. The approved plan guides search and relevance screening. Original requests and corrections remain in run notes.
 
-The planner proposes variants. A tool-bound model chooses one allowed query per pass. Python validates arguments, caps attempts, removes duplicates and splits ads into groups of 25. Each structured response selects relevant indexes and skills. The report computes metrics from the original rows to keep numerical claims traceable. The offline path substitutes fixtures for external calls.
+Search validates tool arguments and deduplicates ads before screening. The screen node delegates to src/nodes/screening.py. The native System One adapter sends one ad per choice request directly over loopback. The supervisor controls all decisions in llm and shadow, and only uncertain decisions in hybrid. Each specialist has its own rubric and shares the same client. LangGraph enforces coverage even when a language model omits records.
+
+Supervisor batches use local indexes. Invalid indexes are dropped and missing or duplicate outputs are retried once. Remaining unresolved ads are recorded separately. The extract node requests skills only for accepted ads, so a missing skill record cannot remove an accepted ad from demand or salary counts. Benchmark mode always processes three windows. The default stops at 20 accepted ads or three windows.
+
+See [Decision design](DECISION_ARCHITECTURE.md) for the proposal. The current implementation uses graph-directed delegation. Hosted Jev, automated server discovery and semantic skill disambiguation are outside this version.
 
 ## Failure modes
 

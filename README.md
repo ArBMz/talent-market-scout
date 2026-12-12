@@ -26,6 +26,36 @@ Try python main.py --verbose Painter Texas. Model-based runs can ask targeted fo
 - Run `python main.py` to select OpenAI, Gemini, Groq or llama.cpp. If Adzuna credentials are missing, enter y when prompted to use synthetic postings with that model. For llama.cpp, start your tool-capable server separately and enter its port and served model ID.
 - Run `python main.py --demo --provider llama.cpp "HR manager" Bangalore` to skip the menu. Set LLAMA_CPP_MODEL and LLAMA_CPP_PORT in .env to match your server. Cloud provider options are openai, gemini and groq. Use the matching key in .env for unattended connection setup.
 
+## Decision screening
+
+Keep a tool-capable supervisor on port 8080. For shadow or hybrid, separately serve a native decision GGUF with a compatible llama.cpp build on port 8081. Example for a model file already on disk:
+
+~~~cmd
+llama-server -m "YOUR-DECISION-MODEL.gguf" --port 8081 --host 127.0.0.1
+~~~
+
+Use a build with [System One support](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api). D3 prompts must fit the server microbatch. If the server rejects the prompt size, check its batch and microbatch settings. Configure LLAMA_CPP_MODEL and LLAMA_CPP_PORT for the supervisor. DECISION_PORT defaults to 8081. DECISION_MODEL is optional for a dedicated server. For a router, set it to the served decision alias. DECISION_API_KEY is independent of the supervisor key.
+
+Run these with the same approved target and no extra constraints for a comparable benchmark:
+
+~~~cmd
+python main.py --demo --provider llama.cpp --mode llm --benchmark -v "HR Manager" Bangalore
+python main.py --demo --provider llama.cpp --mode shadow --benchmark -v "HR Manager" Bangalore
+python main.py --demo --provider llama.cpp --mode hybrid --benchmark -v "HR Manager" Bangalore
+~~~
+
+| Mode | Who screens each posting |
+|---|---|
+| llm | Supervisor gives one explicit decision per ad. This is the default when using a provider flag. |
+| shadow | The supervisor controls the report. A separate local classifier evaluates the same ads for comparison. A service failure leaves shadow results incomplete. |
+| hybrid | The classifier decides clear cases. The supervisor handles review labels and close calls. A decision service failure stops the run. |
+
+The interactive connection menu also offers these modes. Use --decision-port or --decision-model to override environment values. Add --check-answers to also classify clarification replies. Shadow records advice only. Hybrid requests confirmation on unresolved conflicts. The supervisor still validates replies. Approval remains mandatory.
+
+The default --margin 0.15 is an experimental top-two probability gap, not an accuracy estimate. Benchmark mode keeps the primary query title and forces all three synthetic windows. Check that each run used the same approved plan. The metrics assume all same-role synthetic ads are relevant, so extra filters can invalidate that assumption. Unresolved positives count as missed. Coverage tracks explicit matches and rejections. Compare final metrics against specialist routing metrics, which count low-margin decisions as unresolved. The offline rule path knows the labels and is only a pipeline check.
+
+Each decisions.json contains per-ad outcomes, missing skill flags, timing, model information when provided and synthetic metrics when applicable. It can contain private hiring details. Keep local run outputs out of version control.
+
 ## Synthetic evaluation
 
 Try python main.py --demo --verbose "Commercial Painter" Kolkata and approve the plan. The offline rules use known labels. To test model filtering, use --demo --provider llama.cpp with the server running and its model alias configured. Check the final [CHECK] line or run notes for the two deliberately irrelevant ads. This check only measures rejection of those controls. A model that rejects everything can also exclude both, so check the accepted counts.
@@ -36,6 +66,6 @@ The generator covers painting, HR, software and analytics, with generic skills f
 
 Copy .env.example to .env if needed. Set ADZUNA_APP_ID and ADZUNA_APP_KEY for real postings. The selected model processes the request, clarifications and posting excerpts. Cloud charges may apply. Local inference uses loopback and live searches still contact Adzuna.
 
-Each run writes brief.json and brief.md under runs/ in a fresh directory. Use --out with a new path to choose another location. JSON maps finding IDs to source links. Check run notes for failed requests and small samples.
+Each run writes decisions.json, brief.json and brief.md under runs/ in a fresh directory. Use --out with a new path to choose another location. JSON maps finding IDs to source links. Check run notes for failed requests and small samples.
 
 Read [Architecture](ARCHITECTURE.md) for limitations and [Specification](SPECIFICATION.md) for calculation rules. Tested locally with Python 3.13. Live API results have not been verified.

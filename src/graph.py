@@ -6,7 +6,8 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import interrupt
 
-from .schemas import Intake, Plan, Analysis, Review
+from .schemas import Intake, Plan, Review
+from .nodes.screening import classify, complete, consistency, metrics
 from .state import State
 from .tools.jobs import search_jobs
 from .tools.synthetic import DISTRACTORS, demo_country, offline_matches, sample_jobs
@@ -41,7 +42,16 @@ def candidates(rows, seen):
                    created=clean(row.get("created")), url=clean(row.get("redirect_url")))
 
 
-def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False):
+def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False,
+                mode="llm", client=None, margin=0.15, check_answers=False, benchmark=False):
+    if mode not in {"llm", "shadow", "hybrid"} or not 0 <= margin <= 1:
+        raise ValueError("Invalid decision mode or margin")
+    if mode != "llm" and (client is None or model is None):
+        raise ValueError("Decision modes require a supervisor and a System One client")
+    if mode == "llm" and (client is not None or check_answers):
+        raise ValueError("Select shadow or hybrid for System One")
+    if benchmark and not synthetic:
+        raise ValueError("Benchmark requires synthetic data")
     demo = model is None
 
     actor = "OFFLINE" if demo else "LLM"
@@ -88,11 +98,27 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
     def validate(s):
         log(actor, "Checking clarification answers")
         issues = {}
+        history = list(s.get("clarification_audit", []))
+        flagged = set()
+        if check_answers:
+            for k in s["pending"]:
+                try:
+                    result = consistency(client, s, k)
+                except RuntimeError as exc:
+                    if mode != "shadow":
+                        raise
+                    history.append(dict(index=k, round=s["rounds"], error=str(exc)))
+                    log("DECISION", str(exc))
+                    break
+                history.append(dict(index=k, round=s["rounds"], result=result))
+                log("DECISION", f"Answer {k+1}: {result['choice']}")
+                if mode == "hybrid" and result["choice"] in {"conflict", "unclear"}:
+                    flagged.add(k)
         if not demo:
             review = ask(Review, "Review the indexed answers against the original request. Return "
                 "unresolved entries with their original zero-based index and a targeted question for "
                 "each contradiction, vague or unrelated answer. If a city conflicts with the region, "
-                "ask which location to use. Accept explicit corrections and valid refinements. "
+                "ask which location to use. Accept explicit corrections, statewide choices and valid refinements. "
                 "Never choose a substitute. Return an empty list if resolved.",
                 {"role": s["role"], "location": s["location"], "details": s.get("details"),
                  "answers": [{"index": k, "question": q, "answer": s["answers"][k]}
@@ -101,6 +127,8 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
                 if not 0 <= item.index < len(s["questions"]):
                     raise ValueError("Invalid clarification index. No search performed.")
                 issues[item.index] = item.question
+        for k in flagged:
+            issues.setdefault(k, "Please confirm your intended change or clarify: " + s["questions"][k])
         for k, a in enumerate(s["answers"]):
             if a.lower() in {"", "unspecified", "anything", "whatever", "idk", "i don't know", "not sure"}:
                 issues[k] = "Please be specific. " + s["questions"][k]
@@ -108,7 +136,7 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
             raise ValueError("Clarifications still unresolved after three rounds. Restart with a more specific request. No search performed.")
         if issues:
             log("GRAPH", f"Requesting {len(issues)} clarification(s) again")
-        return {"pending": list(issues), "prompts": list(issues.values())}
+        return {"clarification_audit": history, "pending": list(issues), "prompts": list(issues.values())}
 
     def plan(s):
         log(actor, "Preparing search plan")
@@ -151,7 +179,7 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
 
     def search(s):
         p, i = s["plan"], s["attempt"]
-        titles = p["titles"][:i+1]
+        titles = p["titles"][:1] if benchmark else p["titles"][:i+1]
         days = [14, 30, 60][i]
         log("GRAPH", f"Search {i+1}/3, {days} days")
         notes = list(s["notes"])
@@ -186,28 +214,45 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
         log("DATA", f"{len(rows)} received, {len(items)} new, {len(rows)-len(items)} duplicate or invalid")
         notes.append(f"Search {i+1}: {title}, {p['location']} ({p['country']}), {days} days, "
                      f"{len(items)} new candidates.")
+        return {"fresh": items, "seen": sorted(seen), "notes": notes, "attempt": i+1}
+
+    def screen(s):
+        rows = s["fresh"]
+        if demo:
+            matches = offline_matches(rows)
+            results = [dict(id=row["id"], final="match" if i in matches else "reject")
+                       for i, row in enumerate(rows)]
+        else:
+            target = {"plan": s["plan"], "details": s.get("details", "")}
+            log("GRAPH", f"Screening {len(rows)} postings in {mode} mode")
+            failed = any("error" in entry for entry in s.get("audit", []) + s.get("clarification_audit", []))
+            results = classify(ask, target, rows, None if failed else client, mode, log, margin)
+        if [r["id"] for r in results] != [row["id"] for row in rows]:
+            raise RuntimeError("Posting coverage mismatch")
+        return {"batch_results": results}
+
+    def extract(s):
+        results = [dict(entry) for entry in s["batch_results"]]
+        rows = [row for row, entry in zip(s["fresh"], results) if entry["final"] == "match"]
+        if demo:
+            extracted = {rows[i]["id"]: values for i, values in offline_matches(rows).items()}
+        else:
+            skills = complete(ask, s["plan"], rows, log, skills=True)
+            extracted = {key: value.skills for key, value in skills.items()}
         jobs = list(s["jobs"])
-        for start in range(0, len(items), 25):
-            batch = items[start:start+25]
-            log(actor, f"Analysing {len(batch)} postings")
-            if demo:
-                matches = offline_matches(batch)
-            else:
-                data = {"request": [p["titles"][0], p["location"], s.get("details")],
-                        "plan": p, "ads": [{"index": k, "title": j["title"], "text": j["description"],
-                        "location": j.get("location"), "company": j["company"], "created": j["created"],
-                        "pay": [j.get("salary_min"), j.get("salary_max")]} for k,j in enumerate(batch)]}
-                analysis = ask(Analysis, "The approved plan overrides conflicting details. Keep relevant ads for the requested role, discipline, location "
-                    "and explicit constraints. Return their original zero-based indexes and only explicitly "
-                    "mentioned skills, using consistent names. Exclude unrelated title variants.", data)
-                matches = {m.index:m.skills for m in analysis.relevant}
-            for k, skills in matches.items():
-                if 0 <= k < len(batch):
-                    jobs.append(dict(batch[k], skills=sorted({normalize(x) for x in skills if clean(x)})))
-        log("DATA", f"Accepted {len(jobs)-len(s['jobs'])} of {len(items)} new postings")
-        return {"jobs": jobs, "seen": sorted(seen), "notes": notes, "attempt": i+1}
+        for entry in results:
+            if entry["final"] == "match":
+                entry["skills_complete"] = entry["id"] in extracted
+        for row in rows:
+            values = extracted.get(row["id"], [])
+            jobs.append(dict(row, skills=sorted({normalize(v) for v in values if clean(v)})))
+        log("DATA", f"Accepted {len(rows)} of {len(results)} new postings")
+        return {"jobs": jobs, "audit": s.get("audit", []) + results, "fresh": [], "batch_results": []}
 
     def route_search(s):
+        if benchmark and s["attempt"] < 3:
+            log("GRAPH", "Benchmark continues through all three windows")
+            return "search"
         count = len(s["jobs"])
         if count < 20 and s["attempt"] < 3:
             log("GRAPH", f"{count}/20 relevant postings. Broadening search")
@@ -219,12 +264,21 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
     def report(s):
         log("REPORT", "Computing statistics and building the brief")
         brief = make_brief(s)
+        audit = s["audit"]
+        unresolved = sum(r["final"] in {"pending", "review"} for r in audit)
+        missing = sum(r.get("skills_complete") is False for r in audit)
+        brief["notes"].append(f"Mode: {'offline' if demo else mode}. Unresolved: {unresolved}. "
+                              f"Accepted ads missing skill extraction: {missing}.")
+        if mode == "shadow" and any(r.get("route") == "pending" for r in audit):
+            brief["notes"].append("Decision server unavailable. Shadow comparison incomplete.")
         if synthetic or demo:
+            log("EVAL", json.dumps(metrics(audit)))
             accepted = {job["id"] for job in s["jobs"]}
-            controls = DISTRACTORS.intersection(s["seen"])
+            controls = {r["id"] for r in audit if r["id"] in DISTRACTORS}
             missed = sorted(accepted & controls)
+            rejected = sum(r["id"] in controls and r["final"] == "reject" for r in audit)
             label = "Offline rules" if demo else "Model"
-            check = f"{label} excluded {len(controls)-len(missed)}/{len(controls)} synthetic distractors."
+            check = f"{label} excluded {rejected}/{len(controls)} synthetic distractors."
             if missed:
                 check += " Incorrectly included: " + ", ".join(missed)
             brief["notes"].append(check)
@@ -238,6 +292,8 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
     graph.add_node("approve", approve)
     graph.add_node("plan_search", plan)
     graph.add_node("search", search)
+    graph.add_node("screen", screen)
+    graph.add_node("extract", extract)
     graph.add_node("report", report)
     graph.add_edge(START, "intake")
     graph.add_conditional_edges("intake", lambda s: "clarify" if s["questions"] else "plan_search",
@@ -248,6 +304,8 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
     graph.add_edge("plan_search", "approve")
     graph.add_conditional_edges("approve", lambda s: s["action"],
                                 {"approve": "search", "edit": "approve", "cancel": END})
-    graph.add_conditional_edges("search", route_search, ["search", "report"])
+    graph.add_edge("search", "screen")
+    graph.add_edge("screen", "extract")
+    graph.add_conditional_edges("extract", route_search, ["search", "report"])
     graph.add_edge("report", END)
     return graph.compile(checkpointer=InMemorySaver())

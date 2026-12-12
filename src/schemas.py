@@ -14,12 +14,22 @@ class Plan(BaseModel):
 
 
 class Match(BaseModel):
-    index: int
+    index: int = Field(strict=True)
     skills: list[str]
 
 
+class Verdict(BaseModel):
+    index: int = Field(strict=True)
+    label: Literal["match", "reject", "review"]
+    reason: str
+
+
 class Analysis(BaseModel):
-    relevant: list[Match]
+    decisions: list[Verdict]
+
+
+class Extraction(BaseModel):
+    records: list[Match]
 
 
 class Insight(BaseModel):

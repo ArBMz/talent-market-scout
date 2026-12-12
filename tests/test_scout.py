@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 from langgraph.types import Command
 from src.graph import build_graph, candidates
-from src.schemas import Intake, Plan, Analysis, Match
+from src.schemas import Intake, Plan, Analysis, Match, Extraction, Verdict
 from src.utils.report import salary
 from src.tools.jobs import search_jobs
 
@@ -53,9 +53,18 @@ class ScoutTests(unittest.TestCase):
         model.bind_tools.return_value.invoke.side_effect = [
             Mock(tool_calls=[dict(name=tool.name, args=dict(args, days=d))]) for d in (14,30,60)]
         chain = model.with_structured_output.return_value.with_retry.return_value
-        chain.invoke.side_effect = [Intake(questions=[]), Plan(titles=["Analyst"], location="London",
-            country="gb", assumptions=[])] + [Analysis(relevant=[Match(index=k, skills=["SQL"])
-            for k in range(25)]) for _ in range(9)]
+        import json
+        def respond(messages):
+            data = json.loads(messages[1][1])
+            if "ads" not in data:
+                if "questions" not in data:
+                    return Intake(questions=[])
+                return Plan(titles=["Analyst"], location="London", country="gb", assumptions=[])
+            if "Extract explicitly" in messages[0][1]:
+                return Extraction(records=[Match(index=r["index"], skills=["SQL"]) for r in data["ads"]])
+            return Analysis(decisions=[Verdict(index=r["index"], label="match", reason="test")
+                                       for r in data["ads"]])
+        chain.invoke.side_effect = respond
         result = self.approved(build_graph(model, tool, synthetic=synthetic),
             dict(role="Analyst", location="London"))
         if synthetic:
