@@ -3,6 +3,7 @@ from time import perf_counter
 from contextlib import ExitStack
 from src.tools.decisions import SystemOne
 from src.nodes.screening import metrics
+from src.nodes.hierarchical import timing
 import os
 import json
 from pathlib import Path
@@ -60,6 +61,8 @@ def main():
     parser.add_argument("-v", "--verbose", action="store_true", help="Show graph decisions and search progress")
     parser.add_argument("--mode", choices=["llm", "shadow", "hybrid"],
                         help="Supervisor only, compare decisions, or delegate screening")
+    parser.add_argument("--strategy", choices=["single", "hierarchical"], default="single",
+                        help="Specialist screening: one combined question or separate mandatory checks")
     parser.add_argument("--decision-port", type=int, help="Local System One port (default 8081)")
     parser.add_argument("--decision-model", help="Optional llama.cpp decision model alias")
     parser.add_argument("--margin", type=float, default=0.15, help="Top-two gap below which hybrid asks the supervisor")
@@ -82,6 +85,8 @@ def main():
             port = input(f"Local System One port [{os.getenv('DECISION_PORT') or '8081'}]: ").strip()
             args.decision_port = int(port) if port else None
     args.mode = args.mode or "llm"
+    if args.strategy == "hierarchical" and args.mode == "llm":
+        parser.error("--strategy hierarchical requires --mode hybrid or shadow")
     if args.mode == "llm" and (args.check_answers or args.decision_port is not None or args.decision_model):
         parser.error("Select --mode hybrid or shadow for decision options")
     if not args.demo and not all(os.getenv(k) for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY")):
@@ -113,7 +118,7 @@ def main():
 def run(args, model, client):
     graph = build_graph(model, synthetic=args.demo, verbose=args.verbose, mode=args.mode,
                         client=client, margin=args.margin, check_answers=args.check_answers,
-                        benchmark=args.benchmark)
+                        benchmark=args.benchmark, strategy=args.strategy)
     started = perf_counter()
     user_time = 0.0
     config = {"configurable": {"thread_id": uuid4().hex}}
@@ -143,6 +148,9 @@ def run(args, model, client):
             record["synthetic_metrics"]["specialist"] = metrics(audit, "route")
         print("Synthetic evaluation:", json.dumps(record["synthetic_metrics"]))
     if client:
+        record["strategy"] = args.strategy
+        record["stage_timing"] = timing(audit)
+        print("Specialist stages:", json.dumps(record["stage_timing"]))
         record["disagreements"] = sum(
             r["route"] in {"match", "reject"} and r["final"] in {"match", "reject"}
             and r["route"] != r["final"] for r in audit)

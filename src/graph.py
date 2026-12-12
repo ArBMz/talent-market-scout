@@ -43,7 +43,10 @@ def candidates(rows, seen):
 
 
 def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False,
-                mode="llm", client=None, margin=0.15, check_answers=False, benchmark=False):
+                mode="llm", client=None, margin=0.15, check_answers=False, benchmark=False,
+                strategy="single"):
+    if strategy not in {"single", "hierarchical"} or (strategy == "hierarchical" and mode == "llm"):
+        raise ValueError("Hierarchical screening requires shadow or hybrid mode")
     if mode not in {"llm", "shadow", "hybrid"} or not 0 <= margin <= 1:
         raise ValueError("Invalid decision mode or margin")
     if mode != "llm" and (client is None or model is None):
@@ -226,7 +229,7 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
             target = {"plan": s["plan"], "details": s.get("details", "")}
             log("GRAPH", f"Screening {len(rows)} postings in {mode} mode")
             failed = any("error" in entry for entry in s.get("audit", []) + s.get("clarification_audit", []))
-            results = classify(ask, target, rows, None if failed else client, mode, log, margin)
+            results = classify(ask, target, rows, None if failed else client, mode, log, margin, strategy)
         if [r["id"] for r in results] != [row["id"] for row in rows]:
             raise RuntimeError("Posting coverage mismatch")
         return {"batch_results": results}
@@ -269,6 +272,8 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
         missing = sum(r.get("skills_complete") is False for r in audit)
         brief["notes"].append(f"Mode: {'offline' if demo else mode}. Unresolved: {unresolved}. "
                               f"Accepted ads missing skill extraction: {missing}.")
+        if client:
+            brief["notes"].append(f"Specialist strategy: {strategy}. Review margin: {margin:g}.")
         if mode == "shadow" and any(r.get("route") == "pending" for r in audit):
             brief["notes"].append("Decision server unavailable. Shadow comparison incomplete.")
         if synthetic or demo:

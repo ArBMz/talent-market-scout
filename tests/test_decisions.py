@@ -22,6 +22,23 @@ def votes(*indices):
 
 
 class DecisionTests(unittest.TestCase):
+    def test_default_model_routing(self):
+        for port, configured, expected in [(8888, "", "default"), (8888, "custom", "custom"),
+                                            (8081, "", None), (9999, "default", "default")]:
+            with self.subTest(port=port, configured=configured):
+                def handle(request):
+                    payload = json.loads(request.content)
+                    self.assertEqual(payload.get("model"), expected)
+                    if expected is None:
+                        self.assertNotIn("model", payload)
+                    return httpx.Response(200, json={"model": "served-model",
+                                                     "answers": {"relevance": answer()}})
+
+                client = SystemOne(port, configured, transport=httpx.MockTransport(handle))
+                self.addCleanup(client.close)
+                result = client.decide("relevance", {}, "Relevant?", LABELS)
+                self.assertEqual(result["model"], "served-model")
+
     def test_wire_format_and_retry(self):
         calls = []
 

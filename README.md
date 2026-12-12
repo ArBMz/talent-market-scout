@@ -34,7 +34,7 @@ Keep a tool-capable supervisor on port 8080. For shadow or hybrid, separately se
 llama-server -m "YOUR-DECISION-MODEL.gguf" --port 8081 --host 127.0.0.1
 ~~~
 
-Use a build with [System One support](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api). D3 prompts must fit the server microbatch. If the server rejects the prompt size, check its batch and microbatch settings. Configure LLAMA_CPP_MODEL and LLAMA_CPP_PORT for the supervisor. DECISION_PORT defaults to 8081. DECISION_MODEL is optional for a dedicated server. For a router, set it to the served decision alias. DECISION_API_KEY is independent of the supervisor key.
+Use a build with [System One support](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api). D3 prompts must fit the server microbatch. If the server rejects the prompt size, check its batch and microbatch settings. Configure LLAMA_CPP_MODEL and LLAMA_CPP_PORT for the supervisor. DECISION_PORT defaults to 8081. For Unsloth Studio on port 8888, set DECISION_PORT=8888 and DECISION_API_KEY in .env. Leave DECISION_MODEL blank to send the [default alias](https://github.com/unslothai/unsloth/discussions/17412) for the decision model selected in Settings > API. On other ports, set DECISION_MODEL=default explicitly for Studio or leave it empty for a dedicated llama.cpp server. For a router, set it to the served decision alias. DECISION_API_KEY is independent of the supervisor key.
 
 Run these with the same approved target and no extra constraints for a comparable benchmark:
 
@@ -55,6 +55,19 @@ The interactive connection menu also offers these modes. Use --decision-port or 
 The default --margin 0.15 is an experimental top-two probability gap, not an accuracy estimate. Benchmark mode keeps the primary query title and forces all three synthetic windows. Check that each run used the same approved plan. The metrics assume all same-role synthetic ads are relevant, so extra filters can invalidate that assumption. Unresolved positives count as missed. Coverage tracks explicit matches and rejections. Compare final metrics against specialist routing metrics, which count low-margin decisions as unresolved. The offline rule path knows the labels and is only a pipeline check.
 
 Each decisions.json contains per-ad outcomes, missing skill flags, timing, model information when provided and synthetic metrics when applicable. It can contain private hiring details. Keep local run outputs out of version control.
+
+## Hierarchical classification
+
+The default --strategy single sends one combined question per ad. With --mode shadow or hybrid, try separate questions on the same approved plan and margin.
+
+~~~cmd
+python main.py --demo --provider llama.cpp --mode shadow --strategy hierarchical --benchmark -v "HR Manager" Bangalore
+python main.py --demo --provider llama.cpp --mode hybrid --strategy hierarchical --benchmark -v "HR Manager" Bangalore
+~~~
+
+Compare the specialist metrics in shadow mode and the final metrics in hybrid mode. Check postings[].stages and stage_timing in decisions.json for individual decisions, rule counts and accumulated elapsed milliseconds for successful model calls. Raw probabilities apply to their own questions only. Multiple stages may increase latency.
+
+Exact normalized location matches pass locally. Ambiguous work arrangements and missing locations trigger review. Other locations get a geography-only comparison. A separate question checks occupation. Common English level markers at the start of the approved title or in --details trigger seniority screening. Put other explicit requirements in --details. These checks use text heuristics and model judgments, not a verified geographic database. An unresolved stage requests supervisor review unless another mandatory check conclusively rejects the ad. Shadow mode always retains the supervisor verdict.
 
 ## Synthetic evaluation
 

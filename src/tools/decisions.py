@@ -16,7 +16,9 @@ class SystemOne:
     def __init__(self, port=8081, model="", key="", transport=None):
         if not 1 <= port <= 65535:
             raise ValueError("Invalid decision server port")
-        self.model = model
+        # Studio requires the literal alias "default" for its Settings selection.
+        # Dedicated llama.cpp servers can omit the field entirely.
+        self.model = (model or "").strip() or ("default" if port == 8888 else "")
         self.client = httpx.Client(base_url=f"http://127.0.0.1:{port}/v1/",
             timeout=httpx.Timeout(60, connect=5), trust_env=False, transport=transport,
             headers={"Authorization": f"Bearer {key}"} if key else {})
@@ -42,7 +44,7 @@ class SystemOne:
                         or not isclose(sum(probs.values()), 1, abs_tol=0.001)
                         or probs[result.choice] < max(probs.values())):
                     raise ValueError("Invalid probability distribution")
-                return dict(result.model_dump(), model=self.model or data.get("model") or "server default",
+                return dict(result.model_dump(), model=data.get("model") or self.model or "server default",
                             elapsed_ms=round((perf_counter()-start)*1000), attempts=attempt+1)
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code

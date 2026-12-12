@@ -5,6 +5,7 @@ from time import perf_counter
 from langchain_core.exceptions import OutputParserException
 from pydantic import ValidationError
 
+from .hierarchical import hierarchical, route
 from ..schemas import Analysis, Extraction
 from ..tools.synthetic import DISTRACTORS
 
@@ -70,13 +71,19 @@ def complete(ask, target, rows, log, *, skills=False):
     return output
 
 
-def classify(ask, target, rows, client, mode, log, margin):
+def classify(ask, target, rows, client, mode, log, margin, strategy="single"):
     audit, queue = [], []
     for row in rows:
         entry = {"id": row["id"], "rubric": RUBRIC}
         if client:
             try:
-                raw = specialist(client, target, row)
+                if strategy == "hierarchical":
+                    entry.update(rubric="hierarchical-v1", stages=[])
+                    entry["route"] = hierarchical(client, target, row, margin, log, entry["stages"])
+                else:
+                    raw = specialist(client, target, row)
+                    entry["specialist"] = raw
+                    entry["route"] = route(raw, margin)
             except RuntimeError as exc:
                 if mode != "shadow":
                     raise
@@ -84,10 +91,7 @@ def classify(ask, target, rows, client, mode, log, margin):
                 entry.update(route="pending", error=str(exc))
                 client = None
             else:
-                entry["specialist"] = raw
-                ranked = sorted(raw["probabilities"].values(), reverse=True)
-                entry["route"] = "review" if ranked[0]-ranked[1] < margin else raw["choice"]
-                log("DECISION", f"Ad {len(audit)+1}/{len(rows)}: {raw['choice']} -> {entry['route']}")
+                log("DECISION", f"Ad {len(audit)+1}/{len(rows)}: {entry['route']}")
         elif mode == "shadow":
             entry["route"] = "pending"
         if mode != "hybrid" or entry["route"] == "review":
