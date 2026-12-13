@@ -2,7 +2,11 @@
 
 A Python application that turns a hiring request into a Markdown brief and an auditable JSON report. It asks for clarification when needed, searches Adzuna, screens ads with the selected model, then computes counts and compensation locally.
 
+[One-page technical write-up](WRITEUP.md) · [Architecture](ARCHITECTURE.md) · [Decision screening](DECISION_ARCHITECTURE.md) · [Sample reports](samples/)
+
 ## Quick start in PowerShell
+
+Use Python 3.13. The direct dependencies in `requirements.txt` and transitive versions in `constraints.txt` were tested together.
 
 From the project directory, create the environment if needed with `python -m venv .venv`.
 
@@ -80,7 +84,7 @@ Keep a tool-capable supervisor on port 8080. For shadow or hybrid, separately se
 llama-server -m "YOUR-DECISION-MODEL.gguf" --port 8081 --host 127.0.0.1
 ~~~
 
-Use a build with [System One support](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api). D3 prompts must fit the server microbatch. If the server rejects the prompt size, check its batch and microbatch settings. Configure LLAMA_CPP_MODEL and LLAMA_CPP_PORT for the supervisor. DECISION_PORT defaults to 8081. For Unsloth Studio on port 8888, set DECISION_PORT=8888 and DECISION_API_KEY in .env. Leave DECISION_MODEL blank to send the [default alias](https://github.com/unslothai/unsloth/discussions/17412) for the decision model selected in Settings > API. On other ports, set DECISION_MODEL=default explicitly for Studio or leave it empty for a dedicated llama.cpp server. For a router, set it to the served decision alias. DECISION_API_KEY is independent of the supervisor key.
+Use a build with [System One support](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api). Decision prompts must fit the server microbatch. If the server rejects the prompt size, check its batch and microbatch settings. Configure LLAMA_CPP_MODEL and LLAMA_CPP_PORT for the supervisor. DECISION_PORT defaults to 8081. For Unsloth Studio on port 8888, set DECISION_PORT=8888 and DECISION_API_KEY in .env. Leave DECISION_MODEL blank to send the [default alias](https://github.com/unslothai/unsloth/discussions/17412) for the decision model selected in Settings > API. On other ports, set DECISION_MODEL=default explicitly for Studio or leave it empty for a dedicated llama.cpp server. For a router, set it to the served decision alias. DECISION_API_KEY is independent of the supervisor key.
 
 Run these with the same approved target and no extra constraints for a comparable benchmark:
 
@@ -120,6 +124,14 @@ Exact normalized location matches pass locally. Ambiguous work arrangements and 
 Try python main.py --demo --verbose "Commercial Painter" Kolkata and approve the plan. The offline rules use known labels. To test model filtering, use --demo --provider llama.cpp with the server running and its model alias configured. Check the final [CHECK] line or run notes for the two deliberately irrelevant ads. This check only measures rejection of those controls. A model that rejects everything can also exclude both, so check the accepted counts.
 
 The generator covers painting, HR, software and analytics, with generic skills for other roles. The 14, 30 and 60 day windows contain 8, 20 and 30 target postings respectively, plus duplicates, a different occupation and a location mismatch. Dates are relative to the run. An unrestricted offline search should reach 20 accepted ads after two passes, with 18 valid dates and 12 usable ranges in supported markets. Synthetic pay exercises unit conversion and exclusions and is unsuitable for hiring decisions.
+
+## Privacy and local cleanup
+
+Keep the web server on loopback. It has no account login. Do not expose it through a public proxy. Changing a local supervisor or decision port for a run withholds the key configured for the original port. To use a key on a different port, update its configured port and restart.
+
+Saved searches, reports and audit logs can include private requests, answers and posting excerpts. Keep them under the ignored `runs/` directory. A custom output directory may be visible to Git. Review exports before sharing.
+
+To remove local job snapshots, stop any active searches and run `python -m src.tools.snapshots --clear-cache`. The command shows the number of files and requires typing `DELETE`. This removes historical replay data, including the original snapshot if present. It leaves saved reports and evaluation labels intact.
 
 ## Live search
 

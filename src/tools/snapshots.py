@@ -8,6 +8,8 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
+from .jobs import clean_postings
+
 RUNS = Path(__file__).resolve().parents[2] / "runs"
 CACHE = RUNS / ".adzuna"
 REFERENCE = RUNS / "evaluation-3ce97268c6" / "reference.csv"
@@ -19,11 +21,21 @@ ORIGINAL_ID = sha256(json.dumps(ORIGINAL, sort_keys=True).encode()).hexdigest()
 def save_snapshot(query, rows):
     CACHE.mkdir(exist_ok=True, parents=True)
     path = CACHE / (uuid4().hex + ".json")
-    path.write_text(json.dumps(dict(query=query, timestamp=time.time(), results=rows)), encoding="utf8")
+    path.write_text(json.dumps(dict(query=query, timestamp=time.time(), results=clean_postings(rows))), encoding="utf8")
+
+
+def cache_files():
+    """Limit listing and cleanup to this app's regular cache files."""
+    if CACHE.resolve() != CACHE or not CACHE.is_dir():
+        return
+    for path in CACHE.glob("*.json"):
+        if (re.fullmatch(r"[a-f0-9]{32}(?:[a-f0-9]{32})?", path.stem)
+                and not path.is_symlink() and path.is_file()):
+            yield path
 
 
 def snapshots():
-    for path in CACHE.glob("*.json"):
+    for path in cache_files():
         try:
             data = json.loads(path.read_text(encoding="utf8"))
             q = ORIGINAL if path.stem == ORIGINAL_ID else data["query"]
@@ -32,7 +44,7 @@ def snapshots():
             if not isinstance(data["results"], list):
                 continue
             yield dict(id=path.stem, name=name, query=q, timestamp=data["timestamp"],
-                       reference=path.stem == ORIGINAL_ID and REFERENCE.is_file(), rows=data["results"])
+                       reference=path.stem == ORIGINAL_ID and REFERENCE.is_file(), rows=clean_postings(data["results"]))
         except (OSError, ValueError, KeyError, TypeError, OverflowError):
             continue
 
@@ -67,3 +79,27 @@ def reference_skills(row):
              "performance management", "talent acquisition", "workforce planning",
              "compliance", "talent management", "employee engagement", "business partnering")
     return [term for term in terms if re.search(r"\b" + term + r"\b", row["description"], re.I)]
+
+
+def clear_cache():
+    files = list(cache_files())
+    if not files:
+        print("No saved Adzuna searches.")
+        return
+    print(f"{len(files)} cache files in {CACHE}. Deleting them removes historical replay.")
+    if input("Type DELETE to confirm, or press Enter to keep them: ") != "DELETE":
+        print("No files removed.")
+        return
+    for path in files:
+        if path.resolve().parent != CACHE or path.is_symlink():
+            raise ValueError("Cache path changed. Cleanup stopped.")
+        path.unlink()
+    print(f"Removed {len(files)} cache files. Saved reports and evaluation labels remain.")
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Manage local Adzuna snapshots")
+    parser.add_argument("--clear-cache", action="store_true", required=True)
+    parser.parse_args()
+    clear_cache()

@@ -8,6 +8,21 @@ import httpx
 from langchain_core.tools import tool
 
 
+def public_url(value):
+    """Remove tracking parameters before storing a link or using it as an ID."""
+    return str(value or "").split("?", 1)[0].split("#", 1)[0].strip()
+
+
+def clean_postings(rows):
+    result = []
+    for row in rows:
+        if isinstance(row, dict):
+            if "redirect_url" in row:
+                row = dict(row, redirect_url=public_url(row["redirect_url"]))
+            result.append(row)
+    return result
+
+
 @tool
 def search_jobs(title: str, location: str, country: str, days: int) -> list[dict]:
     """Search Adzuna using a title, location, country code and maximum age in days."""
@@ -21,7 +36,7 @@ def search_jobs(title: str, location: str, country: str, days: int) -> list[dict
         rows = response.json()["results"]
         if not isinstance(rows, list):
             raise ValueError
-        return [r for r in rows if isinstance(r, dict)]
+        return clean_postings(rows)
     except httpx.HTTPStatusError as exc:
         raise RuntimeError(f"Adzuna HTTP {exc.response.status_code}. No retry attempted.") from None
     except httpx.RequestError:
@@ -40,7 +55,7 @@ def cached_search(query, remaining, cache_dir):
             data = json.loads(path.read_text(encoding="utf8"))
             age = time.time() - data["timestamp"]
             if 0 <= age < 3600:
-                return data["results"], 0, f"Local Adzuna cache hit ({int(age)} seconds old)."
+                return clean_postings(data["results"]), 0, f"Local Adzuna cache hit ({int(age)} seconds old)."
     if remaining <= 0:
         raise RuntimeError("No fresh cache entry for this query. No Adzuna call made.")
     rows = search_jobs.invoke(query)

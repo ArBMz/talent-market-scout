@@ -126,7 +126,7 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(report["attempts"], 1)
         self.assertNotIn("utm_source", report["markdown"])
         self.assertEqual(web.step(approval)["stage"], "error")
-        save.assert_called_once_with(args, rows)
+        save.assert_called_once_with(args, [dict(rows[0], redirect_url="https://www.adzuna.co.uk/details/42")])
         snap = dict(query=args, rows=rows, timestamp=1700000000, name="Test", id="x", reference=False)
         with patch("web.snapshots", return_value=[snap]):
             r = web.step(dict(action="start", mode="llm", source="cached", snapshot="x"))

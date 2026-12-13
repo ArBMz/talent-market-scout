@@ -15,6 +15,7 @@ from src.tools.jobs import search_jobs
 @patch("src.config.load_dotenv")
 class ConnectionTests(unittest.TestCase):
     def test_local_wire_format(self, dotenv):
+        os.environ.update(LLAMA_CPP_PORT="8080", LLAMA_CPP_API_KEY="configured-only")
         with patch("builtins.input", side_effect=["invalid", "4", "9090", "test-model"]):
             model = live_model()
 

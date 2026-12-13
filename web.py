@@ -210,6 +210,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+            return self.send_error(403)
         if self.path == "/example":
             return self.respond(json.dumps(self.server.example | {"snapshots": catalog()}).encode())
         if self.path not in ASSETS:

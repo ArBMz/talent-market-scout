@@ -117,9 +117,10 @@ def main():
     with ExitStack() as stack:
         client = None
         if args.mode != "llm":
-            port = args.decision_port if args.decision_port is not None else int(os.getenv("DECISION_PORT") or "8081")
+            configured = int(os.getenv("DECISION_PORT") or "8081")
+            port = args.decision_port if args.decision_port is not None else configured
             client = SystemOne(port, args.decision_model or os.getenv("DECISION_MODEL", ""),
-                               os.getenv("DECISION_API_KEY", ""))
+                               os.getenv("DECISION_API_KEY", "") if port == configured else "")
             stack.callback(client.close)
             print(f"Using {args.mode} screening at http://127.0.0.1:{port}/v1/systemone")
         run(args, model, client)

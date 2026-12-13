@@ -11,7 +11,7 @@ from .nodes.hierarchical import Margins
 from .nodes.screening import classify, complete, consistency, metrics
 from .state import State
 from .tools.snapshots import reference_votes, reference_skills
-from .tools.jobs import search_jobs, cached_search
+from .tools.jobs import search_jobs, cached_search, public_url
 from .tools.synthetic import DISTRACTORS, demo_country, offline_matches, sample_jobs
 from .utils.report import make_brief
 
@@ -32,7 +32,7 @@ def candidates(rows, seen):
         company = row.get("company")
         company = clean(company.get("display_name") if isinstance(company, dict) else company)
         description = clean(row.get("description"))[:1500]
-        key = clean(row.get("id")) or clean(row.get("redirect_url"))
+        key = clean(row.get("id")) or public_url(row.get("redirect_url"))
         content = "|".join((title, company, clean(row.get("location")), description)).casefold()
         fingerprint = "content:" + sha256(content.encode()).hexdigest()
         if not title or not key or key in seen or (company and description and fingerprint in seen):
@@ -41,7 +41,7 @@ def candidates(rows, seen):
         if company and description:
             seen.add(fingerprint)
         yield dict(row, id=key, company=company, title=title, description=description,
-                   created=clean(row.get("created")), url=clean(row.get("redirect_url")))
+                   created=clean(row.get("created")), url=public_url(row.get("redirect_url")))
 
 
 def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False,

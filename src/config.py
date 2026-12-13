@@ -37,7 +37,7 @@ def live_model(provider=None):
     local = provider == "llama.cpp"
     prefix = "LLAMA_CPP" if local else provider.upper()
     if local:
-        port = os.getenv("LLAMA_CPP_PORT") or "8080"
+        port = configured_port = os.getenv("LLAMA_CPP_PORT") or "8080"
         if interactive:
             port = input(f"Local llama-server port [{port}]: ").strip() or port
         if not port.isdecimal() or not 1 <= int(port) <= 65535:
@@ -49,6 +49,8 @@ def live_model(provider=None):
     key_name = prefix + "_API_KEY"
     key = os.getenv(key_name)
     if local:
+        if port != configured_port:
+            key = None
         key = key or "local-no-key"
     elif not key and interactive:
         key = getpass(f"{label} API key (this run only): ").strip()
