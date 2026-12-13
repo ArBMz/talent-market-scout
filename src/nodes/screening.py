@@ -5,6 +5,7 @@ from time import perf_counter
 from langchain_core.exceptions import OutputParserException
 from pydantic import ValidationError
 
+from .occupation import HR_SCOPE, hr_management
 from .hierarchical import hierarchical, route
 from ..schemas import Analysis, Extraction
 from ..tools.synthetic import DISTRACTORS
@@ -42,6 +43,8 @@ def complete(ask, target, rows, log, *, skills=False):
     schema = Extraction if skills else Analysis
     task = ("Extract explicitly stated skills for each accepted ad. Use [] when none are stated."
             if skills else RULE + " Labels: " + str(LABELS) + ". Give a short evidence-based reason.")
+    if not skills and hr_management(target.get("plan", {}).get("titles", [""])[0]):
+        task += " " + HR_SCOPE
     task += " Return exactly one record per supplied index. Copy indexes unchanged, even if nonconsecutive."
     output = {}
     for start in range(0, len(rows), 25):
@@ -78,7 +81,7 @@ def classify(ask, target, rows, client, mode, log, margin, strategy="single"):
         if client:
             try:
                 if strategy == "hierarchical":
-                    entry.update(rubric="hierarchical-v1", stages=[])
+                    entry.update(rubric="hierarchical-v2", stages=[])
                     entry["route"] = hierarchical(client, target, row, margin, log, entry["stages"])
                 else:
                     raw = specialist(client, target, row)

@@ -24,3 +24,10 @@ One page per search biases coverage toward top-ranked results. Truncated descrip
 ## Next steps
 
 Validate against real runs and manually labelled relevance examples, add pagination with a spend limit, then introduce durable checkpoints for cross-session resumes. Calibrate outlook against actual time-to-fill data.
+
+
+## Occupational screening
+
+The hierarchical-v2 rubric uses the approved primary role. For broad HR manager requests, src/nodes/occupation.py separates managing an HR function from working on HR software or performing specialist support. Explicit unrelated titles can end screening early. Ambiguous ownership can require supervisor review. Direct HR management titles conflicting with a negative occupation vote go to review. Geographic and mandatory constraint checks still apply. Shadow mode keeps the supervisor in control. The policy has no access to local evaluation labels.
+
+The policy is English-language and relies on truncated text. A specialist job with unmentioned broader responsibilities can be excluded. Evaluate with independently labeled postings and report unresolved cases separately.

@@ -1,6 +1,8 @@
 """Feature-isolated screening with deterministic aggregation of specialist decisions."""
 import re
 
+from .occupation import HR_SCOPE, hr_management, occupation_guard
+
 LEVEL = re.compile(
     r"\b(?:entry[- ]level|mid[- ]level|junior|jr|senior|sr|principal|staff|lead|intern)\b", re.I)
 FLEXIBLE = re.compile(r"\b(remote|worldwide|anywhere|relocation|hybrid)\b", re.I)
@@ -36,10 +38,21 @@ def stages(target, row):
             "Reject clearly different markets. Review ambiguous geography."), None
 
     role = plan["titles"][0]
-    yield "occupation", {"requested_role": role, "title": row["title"],
-                         "duties": row.get("description")}, (
-        "Compare the occupation and job duties only. Accept equivalent titles. Ignore seniority, "
-        "employment type, pay and geography. Reject clearly unrelated work."), None
+    guard = occupation_guard(role, row)
+    if guard and guard[0] == "reject":
+        disposition, reason = guard
+        yield "occupation_scope", None, reason, disposition
+    else:
+        instruction = ("Compare the primary work performed, ignoring incidental mentions, employer "
+                       "industry, software customers and reporting lines. Accept equivalent titles. "
+                       "Ignore seniority, employment type, pay and geography.")
+        if hr_management(role):
+            instruction += " " + HR_SCOPE
+        yield "occupation", {"requested_role": role, "title": row["title"],
+                             "duties": row.get("description")}, instruction, None
+
+        if guard:
+            yield "occupation_scope", None, guard[1], "review"
 
     # Keep free-text requirements intact so that qualifiers such as 'preferred' survive.
     level = LEVEL.match(role)
@@ -74,6 +87,10 @@ def hierarchical(client, target, row, margin, log, trace):
                                    {"match": "Compatible", "reject": "Incompatible",
                                     "review": "Unclear or insufficient evidence"})
             step = dict(stage=name, source="model", route=route(result, margin), result=result)
+        if name == "occupation" and step["route"] == "reject":
+            role = target["plan"]["titles"][0]
+            if hr_management(role) and hr_management(row["title"]):
+                step.update(route="review", reason="Direct HR management title conflicts with classifier")
         trace.append(step)
         log(name.upper(), step["route"] + (" (local rule)" if local else ""))
         if step["route"] == "reject":

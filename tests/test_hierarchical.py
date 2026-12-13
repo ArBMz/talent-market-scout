@@ -64,6 +64,7 @@ class HierarchicalTests(unittest.TestCase):
             self.assertEqual(self.screen()["route"], "review")
 
     def test_shadow_keeps_supervisor_verdict(self):
+        self.row["title"] = "Accountant"
         self.client.decide.return_value = vote("reject")
         result = self.screen("shadow")
         self.assertEqual((result["route"], result["final"]), ("reject", "match"))
@@ -83,6 +84,7 @@ class HierarchicalTests(unittest.TestCase):
                          ["geography", "occupation", "seniority"])
 
     def test_occupation_mismatch_skips_requirements(self):
+        self.row["title"] = "Accountant"
         self.target["details"] = "Junior, full-time"
         self.client.decide.return_value = vote("reject")
         self.assertEqual(self.screen()["final"], "reject")
@@ -112,3 +114,39 @@ class HierarchicalTests(unittest.TestCase):
         self.assertEqual(stats["geography"]["calls"], 1)
         self.assertEqual(stats["occupation"]["calls"], 31)
         self.assertEqual(len(stats), 2)
+
+    def test_wrong_function_rejected_before_model(self):
+        for title in ("Sales Executive", "HR software engineer", "Technical Recruiter",
+                      "HR Coordinator", "ServiceNow Developer - HRSD", "HR Operations Analyst"):
+            with self.subTest(title=title):
+                self.row.update(title=title, description="Report to the human resources manager.")
+                result = self.screen()
+                self.assertEqual(result["final"], "reject")
+                self.assertEqual(result["stages"][-1]["stage"], "occupation_scope")
+        self.client.decide.assert_not_called()
+        self.ask.assert_not_called()
+
+    def test_direct_role_disagreement(self):
+        self.row["title"] = "Assistant Human Resources Manager"
+        self.client.decide.return_value = vote("reject")
+        result = self.screen()
+        self.assertEqual(result["route"], "review")
+        self.assertEqual(result["final"], "match")
+
+    def test_scope_review(self):
+        for title in ["People Analytics Manager", "HR Business Partner", "Head of Talent Management"]:
+            self.row["title"] = title
+            self.assertEqual(self.screen()["route"], "review")
+        self.row.update(title="HR Analyst", description="Own the full HR function across sites.")
+        self.assertEqual(self.screen()["route"], "review")
+
+    def test_no_hr_policy_on_technical_requests(self):
+        self.target["plan"]["titles"] = ["HR Software Developer"]
+        self.row["title"] = "Senior HR Software Developer"
+        self.assertEqual(self.screen()["final"], "match")
+        self.client.decide.assert_called_once()
+
+    def test_shadow_scope_advisory(self):
+        self.row["title"] = "Telecaller"
+        result = self.screen("shadow")
+        self.assertEqual((result["route"], result["final"]), ("reject", "match"))
