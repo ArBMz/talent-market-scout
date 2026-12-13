@@ -16,7 +16,8 @@ def salary(row, currency):
         if not 0 < lo <= hi or not isfinite(hi):
             return None
         factor = {"annual": 1, "hourly": 2080, "monthly": 12}[row.get("period", "annual")]
-        return (lo / 2 + hi / 2) * factor
+        midpoint = (lo / 2 + hi / 2) * factor
+        return midpoint if isfinite(midpoint) else None
     except (ValueError, TypeError, KeyError):
         return None
 
@@ -51,19 +52,18 @@ def make_brief(s):
     if dated:
         add(f"{len(recent)} of {len(dated)} dated ads posted in the past 7 days.", dated)
     for company, count in employers.most_common(3):
-        add(f"{company} advertised {count} roles.", [j for j in jobs if j["company"] == company])
+        add(f"{company} advertised {count} {'role' if count == 1 else 'roles'}.", [j for j in jobs if j["company"] == company])
     band = "Insufficient evidence for a salary band"
-    if values:
+    if len(values) >= 5 and len(values) >= n * 0.20:
         text = f"Median annual midpoint {currency} {median(values):,.0f}."
-        if len(values) >= 4:
-            q1, _, q3 = quantiles(values, method="inclusive")
-            band = f"{currency} {q1:,.0f} to {q3:,.0f} annually (middle 50%)"
-            text += " " + band
+        q1, _, q3 = quantiles(values, method="inclusive")
+        band = f"{currency} {q1:,.0f} to {q3:,.0f} annually (middle 50%)"
+        text += " " + band
         add(text, paid)
     if n:
         add(f"{len(values)}/{n} ({len(values)/n:.0%}) have usable disclosed pay.", jobs)
     for skill, count in skills.most_common(5):
-        add(f"{skill} appears in {count} ads.", [j for j in jobs if skill in j["skills"]])
+        add(f"{skill} appears in {count} {'ad' if count == 1 else 'ads'}.", [j for j in jobs if skill in j["skills"]])
     outlook, reason = "Competitive", "Competition is uncertain with limited evidence on employer demand."
     if len(employers) >= 10 and len(recent) >= 15:
         outlook, reason = "Hard to fill", "At least ten employers are advertising and recent demand is high."
@@ -76,12 +76,28 @@ def make_brief(s):
     notes = list(s["notes"]) + [f"Q: {q} A: {a}" for q,a in zip(s["questions"], s.get("answers", []))]
     notes += s["plan"]["assumptions"] + [f"Request: {s['role']} in {s['location']}. {s.get('details','')}", f"Analysed {n} relevant ads from {sum(not key.startswith('content:') for key in s['seen'])} unique candidates.",
         "Outlook estimates employer pressure only. Candidate supply is unknown."]
+    if band.startswith("Insufficient"):
+        notes.append("Pay guidance requires at least five valid ranges covering 20% of relevant ads.")
+    else:
+        notes.append("Band uses the middle 50% of annual midpoints. Monthly pay uses 12 months and hourly pay uses 2,080 hours. Check seniority before setting a budget.")
     if len(dated) < n:
         notes.append(f"Missing or invalid dates for {n-len(dated)} ads.")
     if n < 20:
         notes.append("Below target of 20. Treat findings as directional.")
     prefix = "SYNTHETIC DEMO. " if s["notes"][0].startswith("SYNTHETIC") else ""
-    return Brief(summary=f"{prefix}{s['plan']['titles'][0]} in {s['plan']['location']} returned {n} relevant ads across {len(employers)} named employers. {reason}",
+    summary = (f"{prefix}{s['plan']['titles'][0]} in {s['plan']['location']} returned {n} relevant "
+               f"{'ad' if n == 1 else 'ads'} from {len(employers)} named "
+               f"{'employer' if len(employers) == 1 else 'employers'}.")
+    if not n:
+        summary += " Confirm the location and try a broader job title before making hiring decisions."
+    else:
+        if skills:
+            top, count = skills.most_common(1)[0]
+            summary += f" Highlight {top} in the job description if required for the role ({count}/{n} ads)."
+        summary += (f" Compare your budget with the {len(values)} disclosed ranges after checking seniority."
+                    if not band.startswith("Insufficient") else
+                    f" With {len(values)} of {n} ads disclosing usable pay, validate compensation independently.")
+    return Brief(summary=summary,
         insights=insights, recommendations={"Title": Counter(j["title"] for j in jobs).most_common(1)[0][0] if jobs else s["plan"]["titles"][0],
         "Salary": band, "Skills": list(dict(skills.most_common(5)))}, outlook=outlook, reason=reason,
         notes=notes, sources={j["id"]:j["url"] for j in jobs}).model_dump()

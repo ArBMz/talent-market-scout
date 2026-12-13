@@ -9,6 +9,8 @@ START -> intake -> [clarify <-> validate] -> plan_search -> approve
                        END                           +--- broaden --------+
 ```
 
+The CLI and local web demo share the same graph. The web server holds up to 32 pending reviews in memory. A single-use random token resumes a checkpoint for up to 30 minutes. The browser only receives the active prompt or the report and evidence. Synthetic jobs and a zero request budget keep web searches offline from Adzuna. The default web run uses offline rules. Model-backed runs use llama.cpp or an explicitly enabled cloud supervisor. Shadow and hybrid use a separate loopback System One service. Credentials stay on the server.
+
 State stores the original role, location and details, clarification questions and answers, the plan, search count, deduplication keys, accepted ads, notes and validated brief. Each graph invocation uses a fresh thread. The intake node stores questions before the interrupt so resuming does not repeat the first model call. InMemorySaver checkpoints the thread. Command resumes the paused node with answers in order. Validation identifies unresolved indexes and preserves other responses. A model checks semantic conflicts, while Python catches common vague answers. A text check requires editing locations absent from the supplied geography, details and replies. It cannot establish geographic correctness and may flag aliases. Approval uses another interrupt before tool selection. The approved plan guides search and relevance screening. Original requests and corrections remain in run notes.
 
 Search validates tool arguments and deduplicates ads before screening. The screen node delegates to src/nodes/screening.py. The native System One adapter sends one ad per choice request directly over loopback. The supervisor controls all decisions in llm and shadow, and only uncertain decisions in hybrid. Each specialist has its own rubric and shares the same client. LangGraph enforces coverage even when a language model omits records.
@@ -23,7 +25,7 @@ One page per search biases coverage toward top-ranked results. Truncated descrip
 
 ## Next steps
 
-Validate against real runs and manually labelled relevance examples, add pagination with a spend limit, then introduce durable checkpoints for cross-session resumes. Calibrate outlook against actual time-to-fill data.
+Extend the 49-posting offline evaluation to more roles and markets, add pagination with a spend limit, then introduce durable checkpoints for cross-session resumes. Calibrate outlook against actual time-to-fill data.
 
 
 ## Occupational screening

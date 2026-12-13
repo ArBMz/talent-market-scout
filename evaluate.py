@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 from openai import OpenAIError
 
 from src.config import live_model
-from src.nodes.hierarchical import timing
+from src.nodes.hierarchical import Margins, add_margin_options, timing
 from src.nodes.screening import classify
 from src.tools.decisions import SystemOne
 
@@ -84,7 +84,7 @@ def infer(args, rows, target):
 
     try:
         start = perf_counter()
-        audit = classify(ask, target, rows, client, args.mode, log, args.margin, args.strategy)
+        audit = classify(ask, target, rows, client, args.mode, log, Margins.from_args(args), args.strategy)
         return audit, round(perf_counter()-start, 3), getattr(model, "model_name", None)
     finally:
         if client:
@@ -121,7 +121,7 @@ def run(args, folder=DATA):
     failed = any(e.get("error") for e in audit)
     report = dict(dataset_sha256=digest, mode=args.mode, adzuna_calls=0,
                   strategy=args.strategy if args.mode not in ("saved", "llm") else None,
-                  margin=args.margin, supervisor=supervisor, screening_seconds=elapsed,
+                  margin=args.margin, margins=vars(Margins.from_args(args)), supervisor=supervisor, screening_seconds=elapsed,
                   stage_timing=timing(audit), specialist_failed=failed, scores=scores, postings=audit)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     out = folder / "benchmarks" / f"{stamp}-{args.mode}-{uuid4().hex[:6]}"
@@ -151,7 +151,12 @@ def main():
     parser.add_argument("--strategy", choices=["single", "hierarchical"], default="hierarchical")
     parser.add_argument("--margin", type=float, default=.20)
     parser.add_argument("-v", "--verbose", action="store_true")
+    add_margin_options(parser)
     args = parser.parse_args()
+    try:
+        Margins.from_args(args)
+    except ValueError as exc:
+        parser.error(str(exc))
     if not 0 <= args.margin <= 1:
         parser.error("Expected margin from 0 to 1.")
     try:

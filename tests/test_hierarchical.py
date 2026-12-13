@@ -150,3 +150,27 @@ class HierarchicalTests(unittest.TestCase):
         self.row["title"] = "Telecaller"
         result = self.screen("shadow")
         self.assertEqual((result["route"], result["final"]), ("reject", "match"))
+
+class MarginTests(unittest.TestCase):
+    def test_asymmetric_boundary_and_audit(self):
+        from src.nodes.hierarchical import Margins, route
+        policy = Margins(.35, .20)
+        for choice, expected in [("match", "review"), ("reject", "reject"), ("review", "review")]:
+            result = vote(choice)
+            result["probabilities"] = {choice: .55, "other": .30, "third": .15}
+            self.assertEqual(route(result, policy), expected)
+            self.assertAlmostEqual(result["gap"], .25)
+        self.assertEqual(route(dict(choice="match", probabilities=dict(match=.6, reject=.25, review=.15)), policy), "match")
+        with self.assertRaises(ValueError):
+            Margins(-.1, .2)
+
+    def test_asymmetric_adjudication(self):
+        from src.nodes.hierarchical import Margins
+        client = Mock()
+        client.decide.return_value = dict(choice="match", probabilities=dict(match=.55,reject=.3,review=.15))
+        ask = Mock(return_value=Analysis(decisions=[Verdict(index=0,label="reject",reason="different role")]))
+        for strategy in ("single", "hierarchical"):
+            audit = classify(ask, {"plan":{"titles":["Analyst"],"location":"London","country":"gb"}},
+                [dict(id="a", title="Analyst", location="London")], client, "hybrid", Mock(),
+                Margins(.35, .2), strategy)
+            self.assertEqual((audit[0]["route"], audit[0]["final"]), ("review","reject"))

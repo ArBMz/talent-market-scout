@@ -7,9 +7,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import interrupt
 
 from .schemas import Intake, Plan, Review
+from .nodes.hierarchical import Margins
 from .nodes.screening import classify, complete, consistency, metrics
 from .state import State
-from .tools.jobs import search_jobs
+from .tools.jobs import search_jobs, cached_search
 from .tools.synthetic import DISTRACTORS, demo_country, offline_matches, sample_jobs
 from .utils.report import make_brief
 
@@ -44,10 +45,15 @@ def candidates(rows, seen):
 
 def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False,
                 mode="llm", client=None, margin=0.15, check_answers=False, benchmark=False,
-                strategy="single"):
+                strategy="single", adzuna_limit=1, cache_dir=None):
+    live = model is not None and not synthetic and fetch is search_jobs
+    if adzuna_limit not in range(4):
+        raise ValueError("Adzuna request limit must be 0 to 3")
     if strategy not in {"single", "hierarchical"} or (strategy == "hierarchical" and mode == "llm"):
         raise ValueError("Hierarchical screening requires shadow or hybrid mode")
-    if mode not in {"llm", "shadow", "hybrid"} or not 0 <= margin <= 1:
+    if not isinstance(margin, Margins):
+        margin = Margins(margin, margin)
+    if mode not in {"llm", "shadow", "hybrid"}:
         raise ValueError("Invalid decision mode or margin")
     if mode != "llm" and (client is None or model is None):
         raise ValueError("Decision modes require a supervisor and a System One client")
@@ -182,6 +188,8 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
 
     def search(s):
         p, i = s["plan"], s["attempt"]
+        spent = s.get("adzuna_calls", 0)
+        stop = False
         titles = p["titles"][:1] if benchmark else p["titles"][:i+1]
         days = [14, 30, 60][i]
         log("GRAPH", f"Search {i+1}/3, {days} days")
@@ -207,17 +215,29 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
             source = "synthetic" if synthetic else "Adzuna"
             log("TOOL", f"{fetch.name} {json.dumps(calls[0])} -> {source}")
             try:
-                rows = sample_jobs(title, p["location"], days, p["country"]) if synthetic else fetch.invoke(calls[0])
+                if synthetic:
+                    rows = sample_jobs(title, p["location"], days, p["country"])
+                elif live:
+                    rows, cost, note = cached_search(calls[0], adzuna_limit - spent, cache_dir)
+                    spent += cost
+                    notes.append(note)
+                    log("BUDGET", f"{note} {spent}/{adzuna_limit} calls used.")
+                else:
+                    rows = fetch.invoke(calls[0])
             except RuntimeError as exc:
-                log("TOOL", "Search failed. See run notes.")
+                if not i:
+                    raise
+                if live and spent < adzuna_limit:
+                    spent += 1
+                log("TOOL", str(exc))
                 notes.append(str(exc))
-                rows = []
+                rows, stop = [], True
         seen = set(s["seen"])
         items = list(candidates(rows, seen))
         log("DATA", f"{len(rows)} received, {len(items)} new, {len(rows)-len(items)} duplicate or invalid")
         notes.append(f"Search {i+1}: {title}, {p['location']} ({p['country']}), {days} days, "
                      f"{len(items)} new candidates.")
-        return {"fresh": items, "seen": sorted(seen), "notes": notes, "attempt": i+1}
+        return {"adzuna_calls": spent, "stop_search": stop, "fresh": items, "seen": sorted(seen), "notes": notes, "attempt": i+1}
 
     def screen(s):
         rows = s["fresh"]
@@ -253,6 +273,9 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
         return {"jobs": jobs, "audit": s.get("audit", []) + results, "fresh": [], "batch_results": []}
 
     def route_search(s):
+        if s["stop_search"] or (live and adzuna_limit and s["adzuna_calls"] >= adzuna_limit):
+            log("GRAPH", "Search stopped at the request limit or after a failed search")
+            return "report"
         if benchmark and s["attempt"] < 3:
             log("GRAPH", "Benchmark continues through all three windows")
             return "search"
@@ -267,13 +290,15 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
     def report(s):
         log("REPORT", "Computing statistics and building the brief")
         brief = make_brief(s)
+        if live:
+            brief["notes"].append(f"Adzuna requests used: {s['adzuna_calls']}/{adzuna_limit} this run.")
         audit = s["audit"]
         unresolved = sum(r["final"] in {"pending", "review"} for r in audit)
         missing = sum(r.get("skills_complete") is False for r in audit)
         brief["notes"].append(f"Mode: {'offline' if demo else mode}. Unresolved: {unresolved}. "
                               f"Accepted ads missing skill extraction: {missing}.")
         if client:
-            brief["notes"].append(f"Specialist strategy: {strategy}. Review margin: {margin:g}.")
+            brief["notes"].append(f"Specialist strategy: {strategy}. Accept gap: {margin.accept:g}. Reject gap: {margin.reject:g}.")
         if mode == "shadow" and any(r.get("route") == "pending" for r in audit):
             brief["notes"].append("Decision server unavailable. Shadow comparison incomplete.")
         if synthetic or demo:

@@ -1,5 +1,7 @@
 """Feature-isolated screening with deterministic aggregation of specialist decisions."""
 import re
+from dataclasses import dataclass
+from math import isclose
 
 from .occupation import HR_SCOPE, hr_management, occupation_guard
 
@@ -8,9 +10,37 @@ LEVEL = re.compile(
 FLEXIBLE = re.compile(r"\b(remote|worldwide|anywhere|relocation|hybrid)\b", re.I)
 
 
+@dataclass(frozen=True)
+class Margins:
+    accept: float
+    reject: float
+
+    def __post_init__(self):
+        if not (0 <= self.accept <= 1 and 0 <= self.reject <= 1):
+            raise ValueError("Margins must be between 0 and 1")
+
+    @classmethod
+    def from_args(cls, args):
+        accept = getattr(args, "accept_margin", None)
+        reject = getattr(args, "reject_margin", None)
+        return cls(args.margin if accept is None else accept, args.margin if reject is None else reject)
+
+
+def add_margin_options(parser):
+    parser.add_argument("--accept-margin", type=float, help="Minimum gap to accept (defaults to --margin)")
+    parser.add_argument("--reject-margin", type=float, help="Minimum gap to reject (defaults to --margin)")
+
+
 def route(result, margin):
+    policy = margin if isinstance(margin, Margins) else Margins(margin, margin)
     first, second, *_ = sorted(result["probabilities"].values(), reverse=True)
-    return "review" if first - second < margin else result["choice"]
+    gap = first - second
+    choice = result["choice"]
+    threshold = {"match": policy.accept, "reject": policy.reject}.get(choice)
+    result.update(gap=gap, threshold=threshold)
+    if threshold is None or (gap < threshold and not isclose(gap, threshold, abs_tol=1e-12)):
+        return "review"
+    return choice
 
 
 def location_text(value):

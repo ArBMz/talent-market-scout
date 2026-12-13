@@ -3,7 +3,7 @@ from time import perf_counter
 from contextlib import ExitStack
 from src.tools.decisions import SystemOne
 from src.nodes.screening import metrics
-from src.nodes.hierarchical import timing
+from src.nodes.hierarchical import Margins, add_margin_options, timing
 import os
 import json
 from pathlib import Path
@@ -68,7 +68,15 @@ def main():
     parser.add_argument("--margin", type=float, default=0.15, help="Top-two gap below which hybrid asks the supervisor")
     parser.add_argument("--check-answers", action="store_true", help="Also classify clarification replies")
     parser.add_argument("--benchmark", action="store_true", help="Use all three synthetic windows")
+    parser.add_argument("--max-adzuna-calls", type=int, choices=range(4), default=1,
+                        help="Per-run HTTP request cap. Zero uses cache only.")
+    parser.add_argument("--cache-adzuna", action="store_true", help="Reuse exact searches for one hour")
+    add_margin_options(parser)
     args = parser.parse_args()
+    try:
+        Margins.from_args(args)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.benchmark and not args.demo:
         parser.error("--benchmark requires --demo")
     if args.demo and not args.provider and args.mode in {"hybrid", "shadow"}:
@@ -89,13 +97,15 @@ def main():
         parser.error("--strategy hierarchical requires --mode hybrid or shadow")
     if args.mode == "llm" and (args.check_answers or args.decision_port is not None or args.decision_model):
         parser.error("Select --mode hybrid or shadow for decision options")
-    if not args.demo and not all(os.getenv(k) for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY")):
+    if not args.demo and args.max_adzuna_calls and not all(os.getenv(k) for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY")):
         print("Live postings require ADZUNA_APP_ID and ADZUNA_APP_KEY in .env.")
         if args.provider or input("Use synthetic postings with this model? [y/N] ").strip().lower() not in ("y", "yes"):
             raise SystemExit("For synthetic postings add --demo.")
         args.demo = True
     if args.demo:
         print("Synthetic postings only. No real market data.")
+    else:
+        print(f"Adzuna budget: {args.max_adzuna_calls} requests maximum this run. No network retries.")
     if args.role is None:
         args.role = input("Hiring role: ").strip()
     if args.location is None:
@@ -116,9 +126,12 @@ def main():
 
 
 def run(args, model, client):
+    cache = args.cache_adzuna or args.max_adzuna_calls == 0
     graph = build_graph(model, synthetic=args.demo, verbose=args.verbose, mode=args.mode,
-                        client=client, margin=args.margin, check_answers=args.check_answers,
-                        benchmark=args.benchmark, strategy=args.strategy)
+                        client=client, margin=Margins.from_args(args), check_answers=args.check_answers,
+                        benchmark=args.benchmark, strategy=args.strategy,
+                        adzuna_limit=args.max_adzuna_calls,
+                        cache_dir=Path(__file__).resolve().parent / "runs" / ".adzuna" if cache else None)
     started = perf_counter()
     user_time = 0.0
     config = {"configurable": {"thread_id": uuid4().hex}}
@@ -138,9 +151,9 @@ def run(args, model, client):
     (args.out / "brief.json").write_text(json.dumps(brief, indent=2), encoding="utf8")
     (args.out / "brief.md").write_text(report, encoding="utf8")
     audit = state["audit"]
-    record = dict(mode=args.mode if model else "offline", synthetic=args.demo,
+    record = dict(adzuna_calls=state["adzuna_calls"], mode=args.mode if model else "offline", synthetic=args.demo,
                   supervisor=getattr(model, "model_name", None), benchmark=args.benchmark,
-                  elapsed_seconds=round(perf_counter()-started-user_time, 3), margin=args.margin,
+                  elapsed_seconds=round(perf_counter()-started-user_time, 3), margin=args.margin, margins=vars(Margins.from_args(args)),
                   plan=state["plan"], postings=audit, clarifications=state.get("clarification_audit", []))
     if args.demo:
         record["synthetic_metrics"] = {"final": metrics(audit)}

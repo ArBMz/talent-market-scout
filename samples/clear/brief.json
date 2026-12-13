@@ -1,41 +1,82 @@
 {
-  "summary": "SYNTHETIC DEMO. Data Analyst in Bangalore returned 20 relevant ads across 5 named employers. 5 employers are recruiting in this sample.",
+  "summary": "SYNTHETIC DEMO. Data Analyst in Bangalore returned 20 relevant ads from 8 named employers. Highlight excel in the job description if required for the role (13/20 ads). Compare your budget with the 12 disclosed ranges after checking seniority.",
   "insights": [
     {
-      "finding": "Example 1 advertised 4 roles.",
-      "postings": 4,
-      "confidence": "Low",
+      "finding": "5 of 18 dated ads posted in the past 7 days.",
+      "postings": 18,
+      "confidence": "Medium",
       "ids": [
         "demo-0",
-        "demo-5",
+        "demo-1",
+        "demo-2",
+        "demo-3",
+        "demo-4",
+        "demo-6",
+        "demo-7",
+        "demo-8",
+        "demo-9",
         "demo-10",
-        "demo-15"
+        "demo-11",
+        "demo-12",
+        "demo-13",
+        "demo-14",
+        "demo-16",
+        "demo-17",
+        "demo-18",
+        "demo-19"
       ]
     },
     {
-      "finding": "Example 2 advertised 4 roles.",
-      "postings": 4,
+      "finding": "Juniper Works advertised 3 roles.",
+      "postings": 3,
       "confidence": "Low",
       "ids": [
-        "demo-1",
-        "demo-6",
-        "demo-11",
+        "demo-0",
+        "demo-8",
         "demo-16"
       ]
     },
     {
-      "finding": "Example 3 advertised 4 roles.",
-      "postings": 4,
+      "finding": "Harborline Group advertised 3 roles.",
+      "postings": 3,
       "confidence": "Low",
       "ids": [
-        "demo-2",
-        "demo-7",
-        "demo-12",
+        "demo-1",
+        "demo-9",
         "demo-17"
       ]
     },
     {
-      "finding": "Median annual midpoint INR 795,000. INR 747,500 to 842,500 annually (middle 50%)",
+      "finding": "Cobalt Field advertised 3 roles.",
+      "postings": 3,
+      "confidence": "Low",
+      "ids": [
+        "demo-2",
+        "demo-10",
+        "demo-18"
+      ]
+    },
+    {
+      "finding": "Median annual midpoint INR 811,804. INR 698,939 to 924,660 annually (middle 50%)",
+      "postings": 12,
+      "confidence": "Medium",
+      "ids": [
+        "demo-0",
+        "demo-1",
+        "demo-2",
+        "demo-3",
+        "demo-4",
+        "demo-5",
+        "demo-10",
+        "demo-11",
+        "demo-12",
+        "demo-13",
+        "demo-14",
+        "demo-15"
+      ]
+    },
+    {
+      "finding": "12/20 (60%) have usable disclosed pay.",
       "postings": 20,
       "confidence": "High",
       "ids": [
@@ -62,133 +103,111 @@
       ]
     },
     {
-      "finding": "20/20 (100%) have usable disclosed pay.",
-      "postings": 20,
-      "confidence": "High",
+      "finding": "excel appears in 13 ads.",
+      "postings": 13,
+      "confidence": "Medium",
       "ids": [
         "demo-0",
         "demo-1",
         "demo-2",
-        "demo-3",
         "demo-4",
-        "demo-5",
         "demo-6",
         "demo-7",
-        "demo-8",
-        "demo-9",
         "demo-10",
-        "demo-11",
         "demo-12",
         "demo-13",
         "demo-14",
-        "demo-15",
         "demo-16",
-        "demo-17",
         "demo-18",
         "demo-19"
       ]
     },
     {
-      "finding": "postgresql appears in 20 ads.",
-      "postings": 20,
-      "confidence": "High",
+      "finding": "power bi appears in 11 ads.",
+      "postings": 11,
+      "confidence": "Medium",
       "ids": [
         "demo-0",
-        "demo-1",
         "demo-2",
-        "demo-3",
         "demo-4",
         "demo-5",
-        "demo-6",
-        "demo-7",
         "demo-8",
-        "demo-9",
         "demo-10",
         "demo-11",
-        "demo-12",
-        "demo-13",
         "demo-14",
         "demo-15",
         "demo-16",
-        "demo-17",
-        "demo-18",
-        "demo-19"
+        "demo-17"
       ]
     },
     {
-      "finding": "python appears in 20 ads.",
-      "postings": 20,
-      "confidence": "High",
+      "finding": "sql appears in 10 ads.",
+      "postings": 10,
+      "confidence": "Medium",
       "ids": [
         "demo-0",
-        "demo-1",
         "demo-2",
         "demo-3",
-        "demo-4",
-        "demo-5",
         "demo-6",
-        "demo-7",
         "demo-8",
         "demo-9",
-        "demo-10",
-        "demo-11",
         "demo-12",
-        "demo-13",
         "demo-14",
         "demo-15",
-        "demo-16",
-        "demo-17",
-        "demo-18",
-        "demo-19"
+        "demo-18"
       ]
     },
     {
-      "finding": "sql appears in 20 ads.",
-      "postings": 20,
-      "confidence": "High",
+      "finding": "data cleaning appears in 5 ads.",
+      "postings": 5,
+      "confidence": "Medium",
       "ids": [
         "demo-0",
-        "demo-1",
-        "demo-2",
-        "demo-3",
         "demo-4",
-        "demo-5",
-        "demo-6",
-        "demo-7",
         "demo-8",
-        "demo-9",
-        "demo-10",
-        "demo-11",
         "demo-12",
+        "demo-16"
+      ]
+    },
+    {
+      "finding": "python appears in 5 ads.",
+      "postings": 5,
+      "confidence": "Medium",
+      "ids": [
+        "demo-1",
+        "demo-5",
+        "demo-9",
         "demo-13",
-        "demo-14",
-        "demo-15",
-        "demo-16",
-        "demo-17",
-        "demo-18",
-        "demo-19"
+        "demo-17"
       ]
     }
   ],
   "recommendations": {
-    "Title": "BI Analyst",
-    "Salary": "INR 747,500 to 842,500 annually (middle 50%)",
+    "Title": "Data Analyst",
+    "Salary": "INR 698,939 to 924,660 annually (middle 50%)",
     "Skills": [
-      "postgresql",
-      "python",
-      "sql"
+      "excel",
+      "power bi",
+      "sql",
+      "data cleaning",
+      "python"
     ]
   },
   "outlook": "Competitive",
-  "reason": "5 employers are recruiting in this sample.",
+  "reason": "8 employers are recruiting in this sample.",
   "notes": [
     "SYNTHETIC DEMO. No market data.",
-    "Search 1: Data Analyst, Bangalore (in), 14 days, 8 new candidates.",
-    "Search 2: BI Analyst, Bangalore (in), 30 days, 12 new candidates.",
+    "Approved titles: Data Analyst. Location: Bangalore (in).",
+    "Search 1: Data Analyst, Bangalore (in), 14 days, 10 new candidates.",
+    "Search 2: Data Analyst, Bangalore (in), 30 days, 12 new candidates.",
+    "Offline demo uses fictional skills, dates and pay. Unknown countries omit pay.",
     "Request: Data Analyst in Bangalore. ",
-    "Analysed 20 relevant ads from 20 unique candidates.",
+    "Analysed 20 relevant ads from 22 unique candidates.",
     "Outlook estimates employer pressure only. Candidate supply is unknown.",
-    "Missing or invalid dates for 20 ads."
+    "Band uses the middle 50% of annual midpoints. Monthly pay uses 12 months and hourly pay uses 2,080 hours. Check seniority before setting a budget.",
+    "Missing or invalid dates for 2 ads.",
+    "Mode: offline. Unresolved: 0. Accepted ads missing skill extraction: 0.",
+    "Offline rules excluded 2/2 synthetic distractors."
   ],
   "sources": {
     "demo-0": "",

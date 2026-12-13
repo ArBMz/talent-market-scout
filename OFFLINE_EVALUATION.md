@@ -18,3 +18,11 @@ Use the same dataset fingerprint across comparisons. The fixed snapshot includes
 Each run saves results.json and comparison.csv in a unique benchmarks subdirectory. Classification timing excludes model client setup, skill extraction, planning and report writing. The saved score uses the original cached run and has no new inference time. Specialist timing excludes failed calls. Compare repeated runs under similar load.
 
 The confusion matrix has reference rows and prediction columns. Exclude the four ambiguous references from binary metrics. Unresolved positives count against recall and F1. Unresolved negatives receive no true-negative credit. Check coverage and correct_fraction alongside precision, especially when comparing models with different review rates. A missing metric means its denominator was zero.
+
+## Asymmetric review thresholds
+
+~~~cmd
+python evaluate.py --mode hybrid --strategy hierarchical --accept-margin 0.35 --reject-margin 0.20 -v
+~~~
+
+A match requires a top-two probability gap of at least 0.35. A rejection requires at least 0.20. Smaller gaps and explicit review choices go to review, subject to later mandatory exclusions. These thresholds apply to model decisions only. Both main.py and evaluate.py accept the overrides. Unspecified thresholds inherit --margin. The margins field records both effective values, and individual model results include gap and threshold.

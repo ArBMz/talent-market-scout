@@ -93,14 +93,13 @@ class ScoutTests(unittest.TestCase):
         self.assertEqual(s["attempt"], 1)
 
     @patch.dict("os.environ", ADZUNA_APP_ID="test", ADZUNA_APP_KEY="test")
-    @patch("src.tools.jobs.time.sleep")
     @patch("src.tools.jobs.httpx.get")
-    def test_timeout(self, get, sleep):
+    def test_timeout(self, get):
         import httpx
         get.side_effect = httpx.ReadTimeout("failure")
         with self.assertRaises(RuntimeError):
             search_jobs.invoke(dict(title="Analyst", location="London", country="gb", days=14))
-        self.assertEqual(get.call_count, 3)
+        self.assertEqual(get.call_count, 1)
 
     def test_painter_conflict(self):
         from src.schemas import Review, FollowUp
@@ -157,3 +156,32 @@ class ScoutTests(unittest.TestCase):
         graph.invoke(Command(resume=["anything"]), self.config)
         with self.assertRaisesRegex(ValueError, "three rounds"):
             graph.invoke(Command(resume=["idk"]), self.config)
+
+    @patch.object(type(search_jobs), "invoke", return_value=[])
+    def test_live_budget(self, invoke):
+        model = Mock()
+        model.with_structured_output.return_value.with_retry.return_value.invoke.side_effect = [
+            Intake(questions=[]), Plan(titles=["Analyst"], location="London", country="gb", assumptions=[])]
+        model.bind_tools.return_value.invoke.return_value = Mock(tool_calls=[
+            dict(name="search_jobs", args=dict(title="Analyst", location="London", country="gb", days=14))])
+        s = self.approved(build_graph(model), dict(role="Analyst", location="London"))
+        self.assertEqual(s["adzuna_calls"], 1)
+        invoke.assert_called_once()
+
+    @patch("src.tools.jobs.httpx.get")
+    def test_cache_budget(self, get):
+        from tempfile import TemporaryDirectory
+        from src.tools.jobs import cached_search
+        query = dict(title="Analyst", location="London", country="gb", days=14)
+        get.return_value.json.return_value = {"results":[{"id":"1"}]}
+        with TemporaryDirectory(dir="tests") as directory, patch.dict("os.environ", ADZUNA_APP_ID="test", ADZUNA_APP_KEY="test"):
+            with self.assertRaises(RuntimeError):
+                cached_search(query, 0, directory)
+            get.assert_not_called()
+            self.assertEqual(cached_search(query, 1, directory)[1], 1)
+            self.assertEqual(cached_search(query, 0, directory)[:2], ([{"id":"1"}], 0))
+            with self.assertRaises(RuntimeError):
+                cached_search(query | {"days":30}, 0, directory)
+            with patch("src.tools.jobs.time.time", return_value=10**11), self.assertRaises(RuntimeError):
+                cached_search(query, 0, directory)
+            get.assert_called_once()

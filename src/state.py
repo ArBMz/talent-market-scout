@@ -8,6 +8,8 @@ class State(TypedDict, total=False):
     questions: list[str]
     answers: list[str]
     plan: dict
+    adzuna_calls: int
+    stop_search: bool
     attempt: int
     seen: list[str]
     jobs: list[dict]
