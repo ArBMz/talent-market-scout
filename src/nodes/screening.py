@@ -97,7 +97,9 @@ def classify(ask, target, rows, client, mode, log, margin, strategy="single"):
                 log("DECISION", f"Ad {len(audit)+1}/{len(rows)}: {entry['route']}")
         elif mode == "shadow":
             entry["route"] = "pending"
-        if mode != "hybrid" or entry["route"] == "review":
+        if mode == "specialist":
+            entry["final"] = entry["route"]
+        elif mode != "hybrid" or entry["route"] == "review":
             queue.append(row)
         else:
             entry["final"] = entry["route"]
