@@ -1,4 +1,4 @@
-"""Local demo server. All job searches use generated postings."""
+"""Loopback UI for synthetic, historical and approved one-request searches."""
 import argparse
 import json
 import time
@@ -15,6 +15,7 @@ from langgraph.types import Command
 
 from src.config import live_model, PROVIDERS
 from src.nodes.hierarchical import Margins
+from src.tools.snapshots import snapshots, catalog, save_snapshot
 from src.tools.decisions import SystemOne
 from src.graph import build_graph, clean
 from src.schemas import Plan
@@ -46,23 +47,40 @@ class Run:
     config: dict
     label: str
     client: SystemOne | None = None
+    source: str = "synthetic"
 
     def close(self):
         if self.client:
             self.client.close()
 
 
-def new_run(data, local, cloud):
+class SearchError(Exception):
+    """An error message safe to display in the browser."""
+
+
+def new_run(data, local, cloud, snapshot=None):
+    source = data.get("source", "synthetic")
+    if source not in ("synthetic", "cached", "live") or (source == "cached") != (snapshot is not None):
+        raise ValueError
+    if source == "live" and not all(os.getenv(k) for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY")):
+        raise SearchError("Configure Adzuna credentials in .env and restart the server.")
     mode = data.get("mode", "llm" if local else "offline")
     provider = data.get("provider", "llama.cpp")
     config = {"configurable": {"thread_id": uuid4().hex}}
     if mode == "offline":
+        if snapshot and snapshot["reference"]:
+            return Run(build_graph(snapshot=snapshot, adzuna_limit=0), config, "Reference replay", source=source)
+        if source != "synthetic":
+            raise SearchError("This source requires a supervisor. Choose an inference provider.")
         return Run(build_graph(synthetic=True, adzuna_limit=0), config, "Offline demo")
     if mode not in ("llm", "shadow", "hybrid") or provider not in PROVIDERS:
         raise ValueError
     if provider != "llama.cpp" and not cloud:
         raise ValueError
-    model = live_model(provider)
+    try:
+        model = live_model(provider)
+    except ValueError:
+        raise SearchError("Check the selected supervisor credentials and port in .env.") from None
     options = {}
     client = None
     if mode != "llm":
@@ -76,17 +94,26 @@ def new_run(data, local, cloud):
         options.update(strategy=strategy, margin=Margins(float(data.get("accept", .15)),
                                                         float(data.get("reject", .15))))
         client = SystemOne(port, alias, key)
-    graph = build_graph(model, synthetic=True, adzuna_limit=0, mode=mode, client=client, **options)
-    return Run(graph, config, f"{PROVIDERS[provider][0]} · {mode}", client)
+    graph = build_graph(model, synthetic=source == "synthetic", adzuna_limit=int(source == "live"),
+                        snapshot=snapshot, save_snapshot=save_snapshot if source == "live" else None,
+                        mode=mode, client=client, **options)
+    return Run(graph, config, f"{PROVIDERS[provider][0]} · {mode}", client, source)
 
 
 def step(data, local=False, cloud=False):
     action = data["action"]
     if action == "start":
-        role, location = clean(data["role"]), clean(data["location"])
+        snapshot = None
+        if data.get("source") == "cached":
+            snapshot = next((item for item in snapshots() if item["id"] == data.get("snapshot")), None)
+            if not snapshot:
+                raise SearchError("Snapshot unavailable. Refresh the page to see available searches.")
+            role, location = snapshot["query"]["title"], snapshot["query"]["location"]
+        else:
+            role, location = clean(data["role"]), clean(data["location"])
         if not role or not location or max(len(role), len(location)) > 100:
             raise ValueError
-        run = new_run(data, local, cloud)
+        run = new_run(data, local, cloud, snapshot)
         payload = dict(role=role, location=location, details="")
     else:
         with lock:
@@ -100,14 +127,23 @@ def step(data, local=False, cloud=False):
             run.close()
             return dict(stage="cancelled")
         try:
+            if run.source == "live" and action == "approve" and data.get("confirmLive") is not True:
+                raise SearchError("One Adzuna request must be explicitly approved. No request was sent.")
+            if run.source == "cached" and action == "edit":
+                raise SearchError("The historical query is fixed.")
             payload = resume(data, prompt)
         except Exception:
             run.close()
             raise
     try:
         state = run.graph.invoke(payload, run.config)
-    except Exception:
+    except Exception as exc:
         run.close()
+        if run.source == "live" and action == "approve":
+            message = "Search or screening failed. One request may have been spent. Check cached searches before retrying."
+            if isinstance(exc, RuntimeError) and str(exc).startswith("Adzuna HTTP "):
+                message = str(exc)
+            raise SearchError(message) from None
         raise
     if not state.get("__interrupt__"):
         run.close()
@@ -120,7 +156,11 @@ def step(data, local=False, cloud=False):
                 f"Specialist routing: {counts['match']} matches, {counts['reject']} rejections, "
                 f"{counts['review']} for review, {counts['pending']} unavailable. "
                 f"Supervisor screened {reviewed}/{len(audit)} ads.")
-        return display(state) | {"label": run.label}
+        result = display(state)
+        result.update(label=run.label, source=run.source, calls=state["adzuna_calls"])
+        if run.source == "live":
+            result["snapshots"] = catalog()
+        return result
     prompt = state["__interrupt__"][0].value
     token = uuid4().hex
     with lock:
@@ -130,7 +170,7 @@ def step(data, local=False, cloud=False):
                 pending.pop(key)[1].close()
         pending[token] = now + 1800, run, prompt
     return dict(stage="clarify" if isinstance(prompt, list) else "review", token=token,
-                prompt=prompt, label=run.label)
+                prompt=prompt, label=run.label, source=run.source)
 
 
 def resume(data, prompt):
@@ -171,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/example":
-            return self.respond(json.dumps(self.server.example).encode())
+            return self.respond(json.dumps(self.server.example | {"snapshots": catalog()}).encode())
         if self.path not in ASSETS:
             return self.send_error(404)
         name, mime = ASSETS[self.path]
@@ -188,6 +228,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 16384:
                 raise ValueError
             result = step(json.loads(self.rfile.read(size)), self.server.local, self.server.cloud)
+        except SearchError as exc:
+            result = dict(stage="error", message=str(exc))
         except (KeyError, ValueError, TypeError, AttributeError):
             result = dict(stage="error", message="Check your provider settings, answers and plan. Use up to three titles.")
         except Exception as exc:

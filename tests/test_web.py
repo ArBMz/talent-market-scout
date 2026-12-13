@@ -95,3 +95,51 @@ class DemoTests(unittest.TestCase):
                 self.assertIn(f"Supervisor screened {count}/22", report["markdown"])
         self.assertEqual(decision.return_value.close.call_count, 2)
         search.assert_not_called()
+
+    @patch.dict(os.environ, {"ADZUNA_APP_ID":"test", "ADZUNA_APP_KEY":"test"})
+    @patch("web.live_model")
+    @patch("web.save_snapshot")
+    @patch("src.tools.jobs.httpx.get")
+    def test_live_approval_and_replay(self, get, save, live):
+        args = dict(title="Analyst", location="London", country="gb", days=14)
+        rows = [dict(id="42", title="Analyst", company="Example", description="SQL",
+                     redirect_url="https://www.adzuna.co.uk/details/42?utm_source=private")]
+        get.return_value.json.return_value = {"results":rows}
+        model = live.return_value
+        model.bind_tools.return_value.invoke.return_value = Mock(
+            tool_calls=[dict(name="search_jobs", args=args)])
+        plan = Plan(titles=["Analyst"], location="London", country="gb", assumptions=[])
+        votes = Analysis(decisions=[Verdict(index=0, label="match", reason="title")])
+        skills = Extraction(records=[Match(index=0, skills=["SQL"])])
+        model.with_structured_output.return_value.with_retry.return_value.invoke.side_effect = [
+            Intake(questions=[]), plan, Intake(questions=[]), plan, votes, skills, votes, skills]
+        start = dict(action="start", mode="llm", source="live", role="Analyst", location="London")
+        r = web.step(start)
+        with self.assertRaises(web.SearchError):
+            web.step(dict(action="approve", token=r["token"]))
+        r = web.step(start)
+        r = web.step(dict(action="edit", token=r["token"], titles="Analyst", location="London", country="gb"))
+        get.assert_not_called()
+        approval = dict(action="approve", token=r["token"], confirmLive=True)
+        report = web.step(approval)
+        self.assertEqual(report["calls"], 1)
+        self.assertEqual(report["attempts"], 1)
+        self.assertNotIn("utm_source", report["markdown"])
+        self.assertEqual(web.step(approval)["stage"], "error")
+        save.assert_called_once_with(args, rows)
+        snap = dict(query=args, rows=rows, timestamp=1700000000, name="Test", id="x", reference=False)
+        with patch("web.snapshots", return_value=[snap]):
+            r = web.step(dict(action="start", mode="llm", source="cached", snapshot="x"))
+            report = web.step(dict(action="approve", token=r["token"]))
+            self.assertEqual(report["calls"], 0)
+            self.assertEqual(report["screened"], 1)
+            self.assertIn("Historical Adzuna", report["markdown"])
+        get.assert_called_once()
+
+    @patch("src.tools.jobs.httpx.get")
+    def test_missing_snapshot_and_offline_live(self, get):
+        with self.assertRaises(web.SearchError):
+            web.step(dict(action="start", source="cached", snapshot="../.env"))
+        with self.assertRaises(web.SearchError):
+            web.step(dict(action="start", source="live", role="Analyst", location="London", mode="offline"))
+        get.assert_not_called()

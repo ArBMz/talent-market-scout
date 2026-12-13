@@ -10,6 +10,7 @@ from .schemas import Intake, Plan, Review
 from .nodes.hierarchical import Margins
 from .nodes.screening import classify, complete, consistency, metrics
 from .state import State
+from .tools.snapshots import reference_votes, reference_skills
 from .tools.jobs import search_jobs, cached_search
 from .tools.synthetic import DISTRACTORS, demo_country, offline_matches, sample_jobs
 from .utils.report import make_brief
@@ -45,7 +46,8 @@ def candidates(rows, seen):
 
 def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False,
                 mode="llm", client=None, margin=0.15, check_answers=False, benchmark=False,
-                strategy="single", adzuna_limit=1, cache_dir=None):
+                strategy="single", adzuna_limit=1, cache_dir=None,
+                snapshot=None, save_snapshot=None):
     live = model is not None and not synthetic and fetch is search_jobs
     if adzuna_limit not in range(4):
         raise ValueError("Adzuna request limit must be 0 to 3")
@@ -61,7 +63,10 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
         raise ValueError("Select shadow or hybrid for System One")
     if benchmark and not synthetic:
         raise ValueError("Benchmark requires synthetic data")
-    demo = model is None
+    replay = snapshot is not None
+    if replay and (synthetic or adzuna_limit or (model is None and not snapshot["reference"])):
+        raise ValueError("Replay requires zero request budget and a supervisor or reference labels")
+    demo = model is None and not replay
 
     actor = "OFFLINE" if demo else "LLM"
 
@@ -76,7 +81,9 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
 
     def intake(s):
         log(actor, "Checking request clarity")
-        if demo:
+        if replay:
+            questions = []
+        elif demo:
             questions = []
             if s["role"].lower() == "engineer":
                 questions.append("Which engineering discipline or specific job title?")
@@ -149,7 +156,12 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
 
     def plan(s):
         log(actor, "Preparing search plan")
-        if demo:
+        if replay:
+            q = snapshot["query"]
+            p = Plan(titles=[q["title"]], location=q["location"], country=q["country"],
+                     assumptions=["Historical Adzuna snapshot · " + snapshot["name"],
+                                  "Recency is measured at collection time. No fresh search was made."])
+        elif demo:
             answers = s.get("answers", [])
             ambiguous = s["role"].lower() == "engineer"
             title = answers[0] if ambiguous else s["role"]
@@ -176,7 +188,7 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
         action = reply["action"]
         if action == "cancel":
             return {"action": action}
-        if action == "edit":
+        if action == "edit" and not replay:
             p = Plan.model_validate(reply["plan"])
             return {"plan": p.model_dump(), "warning": "", "action": action}
         if action != "approve" or s["warning"]:
@@ -194,7 +206,12 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
         days = [14, 30, 60][i]
         log("GRAPH", f"Search {i+1}/3, {days} days")
         notes = list(s["notes"])
-        if demo:
+        if replay:
+            title, days = titles[0], snapshot["query"]["days"]
+            rows, stop = snapshot["rows"], True
+            if model is None:
+                notes.append("Offline reference labels with likely reposts collapsed. Skills use exact HR terms in excerpts.")
+        elif demo:
             title = titles[-1]
             rows = sample_jobs(title, p["location"], days, p["country"])
         else:
@@ -220,6 +237,12 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
                 elif live:
                     rows, cost, note = cached_search(calls[0], adzuna_limit - spent, cache_dir)
                     spent += cost
+                    if cost and save_snapshot:
+                        try:
+                            save_snapshot(calls[0], rows)
+                            notes.append("Saved a private snapshot for zero-call replay.")
+                        except OSError:
+                            notes.append("Snapshot write failed. Keep this report before closing.")
                     notes.append(note)
                     log("BUDGET", f"{note} {spent}/{adzuna_limit} calls used.")
                 else:
@@ -241,7 +264,9 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
 
     def screen(s):
         rows = s["fresh"]
-        if demo:
+        if replay and model is None:
+            results = reference_votes(rows)
+        elif demo:
             matches = offline_matches(rows)
             results = [dict(id=row["id"], final="match" if i in matches else "reject")
                        for i, row in enumerate(rows)]
@@ -257,7 +282,9 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
     def extract(s):
         results = [dict(entry) for entry in s["batch_results"]]
         rows = [row for row, entry in zip(s["fresh"], results) if entry["final"] == "match"]
-        if demo:
+        if replay and model is None:
+            extracted = {row["id"]: reference_skills(row) for row in rows}
+        elif demo:
             extracted = {rows[i]["id"]: values for i, values in offline_matches(rows).items()}
         else:
             skills = complete(ask, s["plan"], rows, log, skills=True)
@@ -289,13 +316,15 @@ def build_graph(model=None, fetch=search_jobs, *, synthetic=False, verbose=False
 
     def report(s):
         log("REPORT", "Computing statistics and building the brief")
-        brief = make_brief(s)
+        brief = make_brief(s, as_of=snapshot["timestamp"] if replay else None)
+        if replay and model is None:
+            brief["notes"].append(f"Likely reposts excluded: {sum(r['final']=='repost' for r in s['audit'])}.")
         if live:
             brief["notes"].append(f"Adzuna requests used: {s['adzuna_calls']}/{adzuna_limit} this run.")
         audit = s["audit"]
         unresolved = sum(r["final"] in {"pending", "review"} for r in audit)
         missing = sum(r.get("skills_complete") is False for r in audit)
-        brief["notes"].append(f"Mode: {'offline' if demo else mode}. Unresolved: {unresolved}. "
+        brief["notes"].append(f"Mode: {'offline' if model is None else mode}. Unresolved: {unresolved}. "
                               f"Accepted ads missing skill extraction: {missing}.")
         if client:
             brief["notes"].append(f"Specialist strategy: {strategy}. Accept gap: {margin.accept:g}. Reject gap: {margin.reject:g}.")

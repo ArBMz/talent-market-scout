@@ -22,7 +22,8 @@ def salary(row, currency):
         return None
 
 
-def make_brief(s):
+def make_brief(s, as_of=None):
+    now = datetime.fromtimestamp(as_of, timezone.utc) if as_of is not None else datetime.now(timezone.utc)
     jobs = s["jobs"]
     n = len(jobs)
     currency = CURRENCIES.get(s["plan"]["country"])
@@ -34,7 +35,7 @@ def make_brief(s):
     dated, recent = [], []
     for j in jobs:
         try:
-            age = datetime.now(timezone.utc) - datetime.fromisoformat(j["created"])
+            age = now - datetime.fromisoformat(j["created"])
             if age.days >= 0:
                 dated.append(j)
             if 0 <= age.days < 7:
@@ -100,7 +101,7 @@ def make_brief(s):
     return Brief(summary=summary,
         insights=insights, recommendations={"Title": Counter(j["title"] for j in jobs).most_common(1)[0][0] if jobs else s["plan"]["titles"][0],
         "Salary": band, "Skills": list(dict(skills.most_common(5)))}, outlook=outlook, reason=reason,
-        notes=notes, sources={j["id"]:j["url"] for j in jobs}).model_dump()
+        notes=notes, sources={j["id"]:j["url"].split("?")[0].split("#")[0] for j in jobs}).model_dump()
 
 
 def markdown(data):
